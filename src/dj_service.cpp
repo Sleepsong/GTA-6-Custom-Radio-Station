@@ -54,8 +54,17 @@ std::string g_last_problem;
 int g_problem_repeats = 0;
 
 // The same problem again and again (a server that isn't running): said the first time, then every 10th.
-void problem(const std::string& text)
+void problem(std::string text)
 {
+    // A service's answer can repeat the key it was sent (a speech server saying which key it turned down): never
+    // into radio.log.
+    const char* env = getenv("ANTHROPIC_API_KEY");
+    const std::string env_key = env ? env : "";
+    const std::string* keys[] = {&g_cfg.claude_key, &g_cfg.elevenlabs_key, &g_cfg.server_key, &env_key};
+    for (const std::string* key : keys)
+        if (key->size() >= 4)
+            for (size_t at = text.find(*key); at != std::string::npos; at = text.find(*key, at))
+                text.replace(at, key->size(), "(your key)");
     if (text == g_last_problem && ++g_problem_repeats % 10 != 0) return;
     if (text != g_last_problem) g_problem_repeats = 0;
     g_last_problem = text;
@@ -188,6 +197,13 @@ void work()
                 continue;
             }
             r = dj::elevenlabs_request(g_cfg, p, text);
+        } else if (g_cfg.voice == "server") {
+            if (p.server_voice.empty()) {
+                problem("voice = server needs server_voice in dj\\" + p.name + ".ini: the name of one of your speech server's voices");
+                done(false, {});
+                continue;
+            }
+            r = dj::server_request(g_cfg, p, text);
         } else {
             r = dj::kokoro_request(g_cfg, p, text);
         }
@@ -196,11 +212,13 @@ void work()
         std::string answer;
         const unsigned long status = post(r.url, headers, r.body, L"*/*", &answer);
         if (g_quit) break;
-        const char* service = g_cfg.voice == "elevenlabs" ? "ElevenLabs" : "Kokoro";
+        const char* service = g_cfg.voice == "elevenlabs" ? "ElevenLabs" : g_cfg.voice == "server" ? "The speech server" : "Kokoro";
         if (status != 200) {
             std::string why = dj::refusal(status, answer);
             if (status == 0 && g_cfg.voice == "kokoro")
                 why += " - is the Kokoro server running at " + g_cfg.kokoro_url + "?";
+            if (status == 0 && g_cfg.voice == "server")
+                why += " - is the speech server running at " + g_cfg.server_url + "?";
             problem(std::string(service) + ": " + why + "; the DJ stays quiet this time");
             done(false, {});
             continue;

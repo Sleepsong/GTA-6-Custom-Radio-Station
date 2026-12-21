@@ -68,6 +68,15 @@ void settings()
     CHECK(d.enabled && d.writer == "lines" && d.voice == "kokoro");
     CHECK(d.claude_model == "claude-opus-5-5" && d.claude_key.empty());
     CHECK(d.kokoro_url == "http://127.0.0.1:8880" && d.volume_db == 0);
+    CHECK(d.server_url == "http://127.0.0.1:8000" && d.server_key.empty() && d.server_model == "tts-1");
+    // A speech server: its address however it's pasted, a key and a model; "openai" means the same.
+    for (const char* url : {"http://pc:5000", "http://pc:5000/", "http://pc:5000/v1", "http://pc:5000/V1/audio/speech/"}) {
+        Config s = parse_config(std::string("voice = server\nserver_url = ") + url + "\nserver_api_key = srv\nserver_model = xtts\n");
+        CHECK(s.problems.empty() && s.voice == "server" && s.server_url == "http://pc:5000");
+        CHECK(s.server_key == "srv" && s.server_model == "xtts");
+    }
+    CHECK(parse_config("voice = OpenAI\n").voice == "server");
+    CHECK(parse_config("voice = robot\n").problems.size() == 1);
 
     Config c = parse_config("\xEF\xBB\xBF" "enabled = 0\nwriter = Claude\nclaude_api_key = \"sk-test\"\nvoice = ElevenLabs\n"
                             "kokoro_url = http://pc:8880/\nelevenlabs_api_key = el-test\nvolume = -30\n"
@@ -79,7 +88,8 @@ void settings()
     Persona b = parse_persona(std::string(kStarterName) + ".ini", kStarterIni);
     CHECK(b.problems.empty());
     CHECK(b.name == "Bandit" && b.lines.size() == 20 && !b.style.empty());
-    CHECK(b.kokoro_voice == "am_puck(2)+am_fenrir(1)" && b.elevenlabs_voice.empty());
+    CHECK(b.kokoro_voice == "am_puck(2)+am_fenrir(1)" && b.elevenlabs_voice.empty() && b.server_voice.empty());
+    CHECK(parse_persona("Rex.ini", "server_voice = Gravel Mix\n").server_voice == "Gravel Mix");
     CHECK(std::fabs(b.pitch - 1.12) < 1e-9 && std::fabs(b.speed - 1.08) < 1e-9);
     for (const std::string& l : b.lines) {   // every starter line fits a song with all its tags
         bool complete = false;
@@ -218,6 +228,20 @@ void voices()
     CHECK(e.url == "https://api.elevenlabs.io/v1/text-to-speech/ab%20c%2F1?output_format=pcm_24000");
     CHECK(e.headers.size() == 1 && e.headers[0].first == "xi-api-key" && e.headers[0].second == "el-key");
     CHECK(parse(e.body, j) && j.s("text") == "Hi" && j.s("model_id") == "eleven_multilingual_v2");
+    // A speech server: the same speech request as Kokoro, its model and voice, its key only when there is one.
+    c.server_url = "http://pc:5000/v1/";
+    p.server_voice = "gravel";
+    Request s = server_request(c, p, "Yo");
+    CHECK(s.url == "http://pc:5000/v1/audio/speech" && s.headers.empty() && s.raw_rate == 24000);
+    Json sj;
+    CHECK(parse(s.body, sj) && sj.s("model") == "tts-1" && sj.s("voice") == "gravel" && sj.s("input") == "Yo");
+    CHECK(sj.s("response_format") == "wav" && std::fabs(sj.n("speed") - 1.08 / 1.12) < 0.001);
+    c.server_key = "srv-key";
+    c.server_model = "xtts";
+    s = server_request(c, p, "Yo");
+    CHECK(s.headers.size() == 1 && s.headers[0].first == "Authorization" && s.headers[0].second == "Bearer srv-key");
+    Json kj;
+    CHECK(parse(s.body, kj) && kj.s("model") == "xtts");
 
     CHECK(refusal(400, R"({"detail":"Voice 'am_nobody' not found"})") == "HTTP 400 (the request was turned down): Voice 'am_nobody' not found");
     CHECK(refusal(401, R"({"detail":{"status":"invalid_api_key","message":"Invalid API key"}})") ==

@@ -130,11 +130,12 @@ A DJ can talk between the songs of any station: it reacts to the song that just 
 **Its voice** (`voice` in `dj.ini`). Windows' built-in voices aren't used.
 
 - `kokoro` (the default): a [Kokoro](https://github.com/remsky/Kokoro-FastAPI) text-to-speech server on your PC. It's free, and nothing leaves your PC. With Docker, start it with `docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest`, or `ghcr.io/remsky/kokoro-fastapi-gpu:latest` with `--gpus all` on an NVIDIA card. Its page also explains how to run it without Docker. Bandit mixes two of its male voices, `am_puck(2)+am_fenrir(1)`, and raises them with `pitch = 1.12` for a smaller, scrappier sound. Your server lists its voices at `http://127.0.0.1:8880/v1/audio/voices`.
-- `elevenlabs`: [ElevenLabs](https://elevenlabs.io), online. You need an API key (`elevenlabs_api_key`) and a voice in your account (`elevenlabs_voice` in the DJ's file). For Bandit, make a voice with ElevenLabs' **Voice Design**; `dj\Bandit.ini` has a description to start from.
+- `elevenlabs`: [ElevenLabs](https://elevenlabs.io), online. You need an API key (`elevenlabs_api_key`) and the voice id of any voice in your account (`elevenlabs_voice` in the DJ's file): one from its Voice Library, or one you make with **Voice Design**. `dj\Bandit.ini` has a Voice Design description for a gravelly, rapid-fire, sarcastic little tough guy to start from.
+- `server`: any other speech server with the common OpenAI-style speech API (`POST /v1/audio/speech`), on your PC or online, with any voice it has. Many text-to-speech programs you can run yourself offer this API, as do paid services. Set `server_url` (its address; a pasted `.../v1` is fine), `server_api_key` if it needs one (sent as a bearer token) and `server_model`, and put the name of its voice in the DJ's `server_voice`. The DJ asks for WAV; MP3 and bare 24 kHz samples are read too.
 
-Use voices you're allowed to use: the services' own voices, ones you design, or your own. The mod doesn't come with, or make, a copy of any real person's voice.
+Which voice you use is up to you, within the rules of the service or program that makes it. The mod doesn't come with, or make, a copy of any real person's voice. With a voice that already sounds right, set `pitch = 1` in the DJ's file.
 
-**Privacy and cost:** with `claude`, each line sends the station's name and the two songs' titles, artists, albums and genres to Anthropic. With `elevenlabs`, each line's text goes to ElevenLabs and uses your credits. With `lines` and `kokoro`, nothing leaves your PC.
+**Privacy and cost:** with `claude`, each line sends the station's name and the two songs' titles, artists, albums and genres to Anthropic. With `elevenlabs`, each line's text goes to ElevenLabs and uses your credits. With `server`, each line's text goes to the server you set. With `lines` and `kokoro` (or a speech server on your PC), nothing leaves your PC.
 
 | `dj.ini` key | Default | What it does |
 | :--- | :--- | :--- |
@@ -142,10 +143,13 @@ Use voices you're allowed to use: the services' own voices, ones you design, or 
 | `writer` | `lines` | `lines` or `claude`. |
 | `claude_api_key` | empty | Your Anthropic API key. Empty: the `ANTHROPIC_API_KEY` environment variable. |
 | `claude_model` | `claude-opus-5-5` | The Claude model that writes. |
-| `voice` | `kokoro` | `kokoro` or `elevenlabs`. |
+| `voice` | `kokoro` | `kokoro`, `elevenlabs` or `server`. |
 | `kokoro_url` | `http://127.0.0.1:8880` | Your Kokoro server. |
 | `elevenlabs_api_key` | empty | Your ElevenLabs API key. |
 | `elevenlabs_model` | `eleven_multilingual_v2` | The ElevenLabs model that speaks. |
+| `server_url` | `http://127.0.0.1:8000` | Your speech server (`voice = server`). |
+| `server_api_key` | empty | Its key, if it needs one. |
+| `server_model` | `tts-1` | The model name it expects. |
 | `volume` | `0` | How loud the DJ is next to the music, in dB (-20 to 20). The voice is evened out first. |
 
 | DJ file key | What it does |
@@ -155,10 +159,11 @@ Use voices you're allowed to use: the services' own voices, ones you design, or 
 | `line` | One thing it says. Write as many `line =` as you like. |
 | `kokoro_voice` | A Kokoro voice, or a mix such as `am_puck(2)+am_fenrir(1)`. |
 | `elevenlabs_voice` | The voice id of a voice in your ElevenLabs account. |
+| `server_voice` | The name of one of your speech server's voices. |
 | `pitch` | `1` is the voice as it is; above 1 is higher and smaller (0.5 to 2). With ElevenLabs it also talks that much faster. |
 | `speed` | How fast it talks (0.5 to 2). |
 
-**If it doesn't talk:** search `radio.log` for `dj:`. It logs each thing the DJ says, and why it stayed quiet: the Kokoro server isn't running, a key was turned down, a voice wasn't found. Changes take effect after you restart the game. Its last few clips are in `cache\dj`.
+**If it doesn't talk:** search `radio.log` for `dj:`. It logs each thing the DJ says, and why it stayed quiet: the Kokoro server or speech server isn't running, a key was turned down, a voice wasn't found. Keys never go into `radio.log`. Changes take effect after you restart the game. Its last few clips are in `cache\dj`.
 
 ## Listening in the game
 

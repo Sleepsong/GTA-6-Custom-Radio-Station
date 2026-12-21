@@ -237,10 +237,12 @@ struct DjLog {
         return h;
     }
     size_t ends() { std::lock_guard<std::mutex> lk(mu); return ended.size(); }
-    bool was_started(const std::string& s) {
+    bool was_started(const std::string& s) { return times_started(s) > 0; }
+    int times_started(const std::string& s) {
         std::lock_guard<std::mutex> lk(mu);
-        for (const auto& x : started) if (x == s) return true;
-        return false;
+        int n = 0;
+        for (const auto& x : started) n += x == s;
+        return n;
     }
 };
 // A song that ends by itself is followed by the DJ's clip, then the next song; a skipped one isn't.
@@ -289,6 +291,8 @@ bool dj_repeat(const std::vector<std::wstring>& files, const std::wstring& clip)
     f.engine.set_repeat_count(1);
     f.engine.set_repeat(true);
     f.engine.seek_by(11500);
+    // A has started again (not just: A near its start, which it still is until the seek is done).
+    CHECK(f.until([&](const fm::NowPlaying&) { return dj.times_started("0:A>B") == 2; }));
     CHECK(f.until([](const fm::NowPlaying& n) { return n.title == "A" && n.pos_s < 1.0 && n.len_s > 0; }));
     CHECK(dj.ends() == 0);
     f.engine.seek_by(11500); CHECK(f.hear("Bandit on the mic"));

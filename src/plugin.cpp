@@ -2984,6 +2984,7 @@ void start_dj(const std::wstring& dir)
     }
     const std::string words = cfg.writer == "claude" ? "Claude (" + cfg.claude_model + ")" : std::string("its lines");
     const std::string voice = cfg.voice == "elevenlabs" ? std::string("ElevenLabs (") + cfg.elevenlabs_model + ")"
+                              : cfg.voice == "server"   ? "the speech server at " + cfg.server_url + " (" + cfg.server_model + ")"
                                                         : "the Kokoro server at " + cfg.kokoro_url;
     logf("dj: words from %s, voice from %s", words.c_str(), voice.c_str());
     fm::dj_start(&logf, cfg, dir + L"\\cache\\dj", std::move(djs));

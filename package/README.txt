@@ -218,24 +218,31 @@ Its voice (voice in dj.ini; Windows' built-in voices aren't used):
   or ghcr.io/remsky/kokoro-fastapi-gpu:latest with --gpus all on an NVIDIA
   card. See github.com/remsky/Kokoro-FastAPI to run it without Docker. Bandit
   mixes two of its voices, am_puck(2)+am_fenrir(1), raised with pitch = 1.12.
-- elevenlabs: ElevenLabs, online. Put your API key in elevenlabs_api_key and a
-  voice id from your account in the DJ's elevenlabs_voice. For Bandit, make one
-  with ElevenLabs' Voice Design; dj\Bandit.ini has a description to start from.
+- elevenlabs: ElevenLabs, online. Put your API key in elevenlabs_api_key and
+  the voice id of any voice in your account in the DJ's elevenlabs_voice: one
+  from its Voice Library, or one you make with Voice Design. dj\Bandit.ini has
+  a Voice Design description to start from.
+- server: any other speech server with the common OpenAI-style speech API
+  (POST /v1/audio/speech), on your PC or online, with any voice it has. Set
+  server_url, server_api_key (if it needs one) and server_model in dj.ini, and
+  the name of its voice in the DJ's server_voice.
 
-Use voices you're allowed to use: the services' own voices, ones you design,
-or your own. The mod doesn't come with, or make, a copy of any real person's
-voice.
+Which voice you use is up to you, within the rules of the service or program
+that makes it. The mod doesn't come with, or make, a copy of any real person's
+voice. With a voice that already sounds right, set pitch = 1.
 
 With claude, each line sends the station's name and the two songs' titles,
 artists, albums and genres to Anthropic. With elevenlabs, each line's text goes
-to ElevenLabs and uses your credits. With lines and kokoro, nothing leaves your
-PC.
+to ElevenLabs and uses your credits. With server, it goes to the server you
+set. With lines and kokoro, nothing leaves your PC.
 
 dj.ini: enabled (1; 0 = no DJ anywhere), writer, claude_api_key, claude_model,
 voice, kokoro_url (http://127.0.0.1:8880), elevenlabs_api_key,
-elevenlabs_model (eleven_multilingual_v2), volume (dB next to the music, -20
-to 20). A DJ's file: name, style (who it is, for Claude), line (one per thing
-it says), kokoro_voice, elevenlabs_voice, pitch (0.5 to 2), speed (0.5 to 2).
+elevenlabs_model (eleven_multilingual_v2), server_url (http://127.0.0.1:8000),
+server_api_key, server_model (tts-1), volume (dB next to the music, -20 to
+20). A DJ's file: name, style (who it is, for Claude), line (one per thing it
+says), kokoro_voice, elevenlabs_voice, server_voice, pitch (0.5 to 2), speed
+(0.5 to 2).
 
 If it doesn't talk, search radio.log for "dj:": it logs what the DJ says and
 why it stayed quiet (the Kokoro server isn't running, a key was turned down, a

@@ -2,8 +2,9 @@
 //
 // What it says comes from its persona file (dj\Bandit.ini: a list of lines with the songs filled in), or is
 // written fresh by Claude when dj.ini asks for that and has an API key. A voice service then speaks it: a
-// Kokoro server on your own PC (free, nothing leaves the PC) or ElevenLabs (online, needs a key). Windows'
-// own voices are not used.
+// Kokoro server on your own PC (free, nothing leaves the PC), ElevenLabs (online, needs a key), or any other
+// speech server with the common OpenAI-style speech API, with whatever voice it has. Windows' own voices are
+// not used.
 //
 // No Windows in this file: it reads the settings, builds the requests and reads the answers, and makes the
 // sound file that plays. dj_service.cpp sends the requests and hands the sound to the engine.
@@ -23,11 +24,15 @@ struct Config {
     std::string claude_key;                              // "" = the ANTHROPIC_API_KEY environment variable
     std::string claude_model = "claude-opus-5-5";
     std::string claude_url = "https://api.anthropic.com";
-    std::string voice = "kokoro";                        // kokoro | elevenlabs
+    std::string voice = "kokoro";                        // kokoro | elevenlabs | server
     std::string kokoro_url = "http://127.0.0.1:8880";
     std::string elevenlabs_key;
     std::string elevenlabs_model = "eleven_multilingual_v2";
     std::string elevenlabs_url = "https://api.elevenlabs.io";
+    // voice = server: any speech server with POST <server_url>/v1/audio/speech (the OpenAI-style speech API).
+    std::string server_url = "http://127.0.0.1:8000";
+    std::string server_key;                              // sent as Authorization: Bearer, when there is one
+    std::string server_model = "tts-1";
     double volume_db = 0;                                // added after the voice is evened out, -20..20
     std::vector<std::string> problems;                   // lines it didn't understand, for the log
 };
@@ -41,6 +46,7 @@ struct Persona {
     std::vector<std::string> lines;       // what it says without Claude ({title} etc. filled in)
     std::string kokoro_voice = "am_michael";   // a Kokoro voice, or a mix: am_puck(2)+am_fenrir(1)
     std::string elevenlabs_voice;         // the voice id of a voice in your ElevenLabs account
+    std::string server_voice;             // the name of a voice of your speech server (dj.ini: voice = server)
     double pitch = 1.0;                   // 0.5..2: above 1 higher and smaller (and as much faster)
     double speed = 1.0;                   // 0.5..2 (with Kokoro the pitch doesn't change it)
     std::vector<std::string> problems;
@@ -89,6 +95,7 @@ struct Request {
 };
 Request kokoro_request(const Config& c, const Persona& p, const std::string& text);
 Request elevenlabs_request(const Config& c, const Persona& p, const std::string& text);
+Request server_request(const Config& c, const Persona& p, const std::string& text);
 // Why a voice service (or Claude) turned a request down, from its status and answer. Never holds a key.
 std::string refusal(unsigned long status, const std::string& body);
 

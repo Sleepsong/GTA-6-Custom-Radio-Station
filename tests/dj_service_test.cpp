@@ -204,7 +204,10 @@ Response answer(const Request& r)
         return {R"({"model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":")" +
                 behave.claude_text + "\"}]}"};
     }
-    if (r.verb == "POST" && r.path == "/v1/audio/speech") {   // Kokoro
+    if (r.verb == "POST" && r.path == "/v1/audio/speech") {   // Kokoro, or a speech server (with a key)
+        if (!r.header("authorization").empty() && r.header("authorization") != "Bearer srv-test")
+            return {R"({"error":{"message":"Incorrect API key provided: )" + r.header("authorization").substr(7) +
+                    R"(","type":"invalid_request_error"}})", 401};
         if (behave.voice_status != 200) return {R"({"detail":"Voice 'am_nobody' not found"})", behave.voice_status};
         return {tone_wav()};
     }
@@ -409,6 +412,49 @@ void elevenlabs(Server& srv, const fs::path& clips)
     CHECK(wait_for([&] { return in_log("voice = elevenlabs needs elevenlabs_api_key"); }));
     fm::dj_stop();
 }
+// A speech server (voice = server): the OpenAI-style speech request with its model, the DJ's server_voice and the
+// key as a bearer token (never logged). A wrong key, and no voice name, are said.
+void speech_server(Server& srv, const fs::path& clips)
+{
+    fm::dj::Config c;
+    c.voice = "server";
+    c.server_url = srv.url() + "/v1";
+    c.server_key = "srv-test";
+    c.server_model = "xtts";
+    fm::DjStation s = station("Rock", {"Hello from {station}."}, 1);
+    s.persona.server_voice = "gravel";
+    fm::dj_start(log_line, c, clips.wstring(), {s});
+    fm::DjHooks h = fm::dj_hooks();
+    const fm::Track a = track("a", "Song A"), b = track("b", "Song B");
+    h.song_started(0, a, &b);
+    CHECK(wait_for([&] { return in_log("Bandit: \"Hello from Rock.\""); }));
+    const Request q = srv.last("/v1/audio/speech");
+    CHECK(q.header("authorization") == "Bearer srv-test");
+    const fm::json::Json j = parse(q.body);
+    CHECK(j.s("model") == "xtts" && j.s("voice") == "gravel" && j.s("input") == "Hello from Rock.");
+    CHECK(wait_for([&] { return !h.song_ended(0, &b).file.empty(); }));
+    fm::dj_stop();
+
+    c.server_key = "wrong-key";
+    fm::dj_start(log_line, c, clips.wstring(), {s});
+    fm::dj_hooks().song_started(0, a, &b);
+    CHECK(wait_for([&] { return in_log("The speech server: HTTP 401 (the API key was turned down): Incorrect API key provided: (your key)"); }));
+    fm::dj_stop();
+
+    s.persona.server_voice.clear();
+    fm::dj_start(log_line, c, clips.wstring(), {s});
+    fm::dj_hooks().song_started(0, a, &b);
+    CHECK(wait_for([&] { return in_log("voice = server needs server_voice in dj\\Bandit.ini"); }));
+    fm::dj_stop();
+
+    c.server_url = "http://127.0.0.1:1";   // nothing there
+    s.persona.server_voice = "gravel";
+    fm::dj_start(log_line, c, clips.wstring(), {s});
+    fm::dj_hooks().song_started(0, a, &b);
+    CHECK(wait_for([&] { return in_log("is the speech server running at http://127.0.0.1:1?"); }));
+    fm::dj_stop();
+    CHECK(!in_log("srv-test") && !in_log("wrong-key"));
+}
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -433,6 +479,7 @@ int wmain(int argc, wchar_t** argv)
     run("Claude writes, and its lines when Claude says no", claude);
     run("a voice service that says no or isn't there", voice_trouble);
     run("ElevenLabs", elevenlabs);
+    run("a speech server with a key", speech_server);
     WSACleanup();
     std::cout << (failures ? "dj service: FAILED\n" : "dj service: all passed\n");
     return failures ? 1 : 0;

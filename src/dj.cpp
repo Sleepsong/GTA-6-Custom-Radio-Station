@@ -42,12 +42,20 @@ claude_model = claude-opus-5-5
 ; kokoro     = a Kokoro server on this PC: free, and nothing leaves the PC. Start one with Docker:
 ;                docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
 ;              (kokoro-fastapi-gpu with --gpus all on an NVIDIA card). See "DJ (preview)" in README.
-; elevenlabs = ElevenLabs, online. Needs an API key and a voice in your account. Each line's text is
-;              sent to ElevenLabs and uses your ElevenLabs credits.
+; elevenlabs = ElevenLabs, online. Needs an API key and a voice in your account (any voice: one from
+;              its Voice Library, one you made with Voice Design, ...). Each line's text is sent to
+;              ElevenLabs and uses your ElevenLabs credits.
+; server     = any other speech server with the common OpenAI-style speech API (POST /v1/audio/speech),
+;              on this PC or online, with any voice it has: one you run yourself and set up with the
+;              voice you want, or a paid service. The DJ's file names the voice (server_voice).
 voice = kokoro
 kokoro_url = http://127.0.0.1:8880
 elevenlabs_api_key =
 elevenlabs_model = eleven_multilingual_v2
+; voice = server: its address (without /v1/...), its key if it needs one, and its model name.
+server_url = http://127.0.0.1:8000
+server_api_key =
+server_model = tts-1
 
 ; How loud the DJ is next to the music, in dB (-20 to 20). Its voice is evened out first.
 volume = 0
@@ -68,13 +76,19 @@ style = You are Bandit, the DJ of a pirate radio station heard on car radios. Ba
 ; Kokoro (dj.ini: voice = kokoro): a voice of your Kokoro server, or a mix of them such as
 ; am_puck(2)+am_fenrir(1). Your server lists its voices at http://127.0.0.1:8880/v1/audio/voices
 kokoro_voice = am_puck(2)+am_fenrir(1)
-; ElevenLabs (dj.ini: voice = elevenlabs): the voice id of a voice in your ElevenLabs account. To make
-; one for Bandit, open Voice Design in ElevenLabs and describe him, for example:
-;   A small, scrappy, fast-talking male creature in his thirties. Raspy, gravelly, slightly nasal
-;   voice, higher than most men's. Cocky and sarcastic, streetwise American accent, quick comic timing.
+; ElevenLabs (dj.ini: voice = elevenlabs): the voice id of any voice in your ElevenLabs account (in
+; ElevenLabs: My Voices, the voice's menu, Copy voice ID). To make one for Bandit, open Voice Design
+; and describe him, for example:
+;   A small, scrappy, fast-talking male creature in his thirties, a tough little mercenary. Gravelly,
+;   raspy, slightly nasal voice, a bit higher than most men's, with a rough edge. Cocky, sarcastic and
+;   impatient, working-class East Coast American accent, rapid-fire delivery, quick comic timing.
+; or search its Voice Library for voices like "raspy", "gravelly" or "cartoon character".
 elevenlabs_voice =
+; A speech server (dj.ini: voice = server): the name of one of its voices, as the server calls it.
+server_voice =
 ; 1 = the voice as it is. Above 1 it sounds higher and smaller: 1.12 is about two semitones up.
-; With Kokoro the speed stays the same; with ElevenLabs it also talks that much faster.
+; With Kokoro and a speech server the speed stays the same; with ElevenLabs it also talks that much
+; faster. A voice that already sounds right: pitch = 1.
 pitch = 1.12
 speed = 1.08
 
@@ -202,6 +216,18 @@ std::string no_slash(std::string u)
 {
     while (!u.empty() && u.back() == '/') u.pop_back();
     return u;
+}
+
+// A speech server's address as people paste it: http://pc:8000, .../v1 or the whole .../v1/audio/speech.
+std::string server_base(std::string u)
+{
+    u = no_slash(u);
+    for (const char* tail : {"/v1/audio/speech", "/v1"})
+        if (u.size() >= strlen(tail) && lower(u.substr(u.size() - strlen(tail))) == tail) {
+            u.resize(u.size() - strlen(tail));
+            break;
+        }
+    return no_slash(u);
 }
 
 std::string num(double v)
@@ -347,12 +373,16 @@ Config parse_config(const std::string& text)
         else if (key == "claude_url") { if (!value.empty()) c.claude_url = no_slash(value); }
         else if (key == "voice") {
             const std::string v = lower(value);
-            if (v == "kokoro" || v == "elevenlabs") c.voice = v;
-            else if (!v.empty()) c.problems.push_back(where + "voice should be kokoro or elevenlabs, not '" + value + "'");
+            if (v == "kokoro" || v == "elevenlabs" || v == "server") c.voice = v;
+            else if (v == "openai") c.voice = "server";
+            else if (!v.empty()) c.problems.push_back(where + "voice should be kokoro, elevenlabs or server, not '" + value + "'");
         } else if (key == "kokoro_url") { if (!value.empty()) c.kokoro_url = no_slash(value); }
         else if (key == "elevenlabs_api_key") c.elevenlabs_key = value;
         else if (key == "elevenlabs_model") { if (!value.empty()) c.elevenlabs_model = value; }
         else if (key == "elevenlabs_url") { if (!value.empty()) c.elevenlabs_url = no_slash(value); }
+        else if (key == "server_url") { if (!value.empty()) c.server_url = server_base(value); }
+        else if (key == "server_api_key") c.server_key = value;
+        else if (key == "server_model") { if (!value.empty()) c.server_model = value; }
         else if (key == "volume") {
             double v = 0;
             if (number(value, v)) c.volume_db = std::clamp(v, -20.0, 20.0);
@@ -380,6 +410,7 @@ Persona parse_persona(const std::string& file_name, const std::string& text)
         else if (key == "line" || key == "lines") { if (!value.empty()) p.lines.push_back(value); }
         else if (key == "kokoro_voice") { if (!value.empty()) p.kokoro_voice = value; }
         else if (key == "elevenlabs_voice" || key == "elevenlabs_voice_id") p.elevenlabs_voice = value;
+        else if (key == "server_voice") p.server_voice = value;
         else if (key == "pitch") ranged(p.pitch, "pitch");
         else if (key == "speed") ranged(p.speed, "speed");
         else p.problems.push_back(where + "unknown setting '" + key + "'");
@@ -588,15 +619,30 @@ Written claude_answer(unsigned long status, const std::string& body)
     return w;
 }
 
-Request kokoro_request(const Config& c, const Persona& p, const std::string& text)
+// The OpenAI-style speech request Kokoro's server and other speech servers take: a WAV file back (bare 16-bit
+// samples at 24 kHz, OpenAI's "pcm", and MP3 are read too).
+Request speech_request(const std::string& base, const std::string& model, const std::string& voice, const Persona& p,
+                       const std::string& text)
 {
     Request r;
-    r.url = no_slash(c.kokoro_url) + "/v1/audio/speech";
+    r.url = no_slash(base) + "/v1/audio/speech";
     // make_clip speeds the voice up by `pitch`: ask for it that much slower, so it ends at `speed`.
     const double speed = std::clamp(p.speed / std::clamp(p.pitch, 0.5, 2.0), 0.5, 2.0);
-    r.body = "{\"model\":\"kokoro\",\"input\":" + json_string(text) + ",\"voice\":" + json_string(p.kokoro_voice) +
+    r.body = "{\"model\":" + json_string(model) + ",\"input\":" + json_string(text) + ",\"voice\":" + json_string(voice) +
              ",\"response_format\":\"wav\",\"speed\":" + num(speed) + "}";
     r.raw_rate = 24000;
+    return r;
+}
+
+Request kokoro_request(const Config& c, const Persona& p, const std::string& text)
+{
+    return speech_request(c.kokoro_url, "kokoro", p.kokoro_voice, p, text);
+}
+
+Request server_request(const Config& c, const Persona& p, const std::string& text)
+{
+    Request r = speech_request(server_base(c.server_url), c.server_model, p.server_voice, p, text);
+    if (!c.server_key.empty()) r.headers.push_back({"Authorization", "Bearer " + c.server_key});
     return r;
 }
 
