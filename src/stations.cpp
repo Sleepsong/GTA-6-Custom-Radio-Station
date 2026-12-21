@@ -503,6 +503,8 @@ std::vector<std::string> station_icon_candidates(const StationConfig& s, const s
     }
     const std::string stem = s.file.size() > 4 ? s.file.substr(0, s.file.size() - 4) : s.file;
     for (const char* ext : kPictureExtensions) out.push_back(stations_dir + "\\" + stem + ext);
+    // Saved without an extension (some file managers and browsers do that): Windows reads it by its content.
+    out.push_back(stations_dir + "\\" + stem);
     return out;
 }
 
