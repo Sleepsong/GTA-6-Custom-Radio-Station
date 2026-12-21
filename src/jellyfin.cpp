@@ -4,7 +4,8 @@
 //   GET  /System/Info/Public               is the server there, and is it Jellyfin? (no login needed)
 //   POST /Users/AuthenticateByName         the login: a token and the user's id
 //   GET  /Users                            with an API key instead: the users, to find the one in jellyfin.ini
-//   GET  /Items?IncludeItemTypes=Audio     every song, in pages (SortBy=Random: a random selection)
+//   GET  /UserViews                        the user's libraries (Jellyfin 10.8: /Users/<id>/Views)
+//   GET  /Items?IncludeItemTypes=Audio     every song (ParentId=<library>: of one library), in pages
 //   GET  /Items?IncludeItemTypes=Playlist  the playlists
 //   GET  /Playlists/<id>/Items             a playlist's songs, in pages
 //   GET  /Audio/<id>/stream?static=true    a song as it is on the server
@@ -34,10 +35,11 @@ namespace fm {
 const char kDefaultJellyfinIni[] =
     "# GTA6 Custom Radio - Jellyfin\n"
     "#\n"
-    "# Plays the music on your Jellyfin server on the Custom station. Fill in server=, username= and\n"
+    "# Plays the music on your Jellyfin server on your stations. Fill in server=, username= and\n"
     "# password= below, then restart the game. Lines starting with # or ; are ignored.\n"
     "# The same settings are in the game: Custom Radio Settings > Sources > Jellyfin.\n"
-    "# Its sources are on the radio wheel: switch to them with Next source (Page Down, X or Square).\n"
+    "# Which songs go on which station is up to the station files in the stations folder: a station\n"
+    "# takes Jellyfin songs unless its file says jellyfin=0, and jellyfin_playlist= adds a playlist's songs.\n"
     "#\n"
     "# enabled: 0 turns Jellyfin off and keeps everything below for later.\n"
     "# server: the address you open Jellyfin at in a browser, with its port, e.g. http://192.168.1.20:8096\n"
@@ -55,12 +57,10 @@ const char kDefaultJellyfinIni[] =
     "password=\n"
     "api_key=\n"
     "\n"
-    "# What to add to Custom. library: all the music. shuffle: 500 random songs, new ones at every start.\n"
-    "library=1\n"
-    "shuffle=1\n"
-    "# playlist: * for every music playlist, or the name of one. For more, add a playlist= line for each.\n"
-    "# Empty for none.\n"
-    "playlist=*\n"
+    "# library_source: which of your Jellyfin libraries to take music from, by name as Jellyfin shows them,\n"
+    "#   separated by ';', e.g. library_source=Music; Vinyl Rips. Empty (or *) = all your music libraries.\n"
+    "#   A station file can also have library_source= to take its Jellyfin songs from some of them only.\n"
+    "library_source=\n"
     "\n"
     "# max_bitrate: songs above this many kbit/s are converted to MP3 by the server (32 to 320).\n"
     "# 0 plays them as they are. Formats the mod can't play (like Opus) are always converted.\n"
@@ -75,7 +75,7 @@ using json::JsonParser;
 using server::lower;
 using server::url_encode;
 using server::widen;
-using OnList = std::function<void(int, std::string, std::vector<YtTrack>, std::string)>;
+using OnList = std::function<void(int, std::string, std::vector<Track>, std::string)>;
 
 constexpr int kPage = 500;             // songs asked for at once
 constexpr size_t kMaxSongs = 100000;   // of a library
@@ -97,7 +97,9 @@ std::atomic<bool> g_refused{false};   // the server refused the login: no more t
 struct Song {
     std::string id;       // the server's
     std::string ext;      // ".mp3", ".flac", ... ; empty = have the server convert it to MP3
-    std::string title, artist;
+    std::string title, artist, album;
+    std::vector<std::string> artists, genres;
+    std::string library;  // the library it was read from ("" = not known)
     double duration = 0;
 };
 
@@ -387,8 +389,18 @@ std::vector<Song> songs_from(const Json* items)
         s.title = text(it, "Name");
         if (const Json* artists = it.get("Artists"); artists && artists->kind == Json::Arr)
             for (const Json& a : artists->arr)
-                if (a.kind == Json::Str && !a.str.empty()) s.artist += (s.artist.empty() ? "" : ", ") + a.str;
-        if (s.artist.empty()) s.artist = text(it, "AlbumArtist");
+                if (a.kind == Json::Str && !a.str.empty()) {
+                    s.artist += (s.artist.empty() ? "" : ", ") + a.str;
+                    s.artists.push_back(a.str);
+                }
+        const std::string album_artist = text(it, "AlbumArtist");
+        if (s.artist.empty()) s.artist = album_artist;
+        if (!album_artist.empty() && std::find(s.artists.begin(), s.artists.end(), album_artist) == s.artists.end())
+            s.artists.push_back(album_artist);
+        s.album = text(it, "Album");
+        if (const Json* genres = it.get("Genres"); genres && genres->kind == Json::Arr)
+            for (const Json& g : genres->arr)
+                if (g.kind == Json::Str && !g.str.empty()) s.genres.push_back(g.str);
         s.duration = it.n("RunTimeTicks") / 1e7;
         int kbps = 0;
         s.ext = extension_for(it, kbps);
@@ -398,10 +410,10 @@ std::vector<Song> songs_from(const Json* items)
     return out;
 }
 
-// The songs as Custom plays them; each one's server id is kept for downloading it.
-std::vector<YtTrack> tracks_for(const std::vector<Song>& songs)
+// The songs as the stations play them; each one's server id is kept for downloading it.
+std::vector<Track> tracks_for(const std::vector<Song>& songs)
 {
-    std::vector<YtTrack> out;
+    std::vector<Track> out;
     out.reserve(songs.size());
     std::lock_guard<std::mutex> lk(g_mu);
     for (const Song& s : songs) {
@@ -409,10 +421,14 @@ std::vector<YtTrack> tracks_for(const std::vector<Song>& songs)
         const std::string hash = md5(g_cfg.server + "\n" + s.id + "\n" +
                                      (s.ext.empty() ? "mp3 " + std::to_string(g_cfg.max_bitrate) : "raw"));
         if (hash.empty()) continue;
-        YtTrack t;
+        Track t;
         t.id = "jellyfin-" + hash;
         t.title = s.title;
         t.artist = s.artist;
+        t.album = s.album;
+        t.artists = s.artists;
+        t.genres = s.genres;
+        t.library = s.library;
         t.duration = s.duration;
         g_info[t.id] = Info{s.id, s.ext, s.artist.empty() ? s.title : s.artist + " - " + s.title};
         out.push_back(std::move(t));
@@ -420,7 +436,7 @@ std::vector<YtTrack> tracks_for(const std::vector<Song>& songs)
     return out;
 }
 
-const char kSongFields[] = "&Fields=MediaSources&EnableImages=false&EnableUserData=false";
+const char kSongFields[] = "&Fields=MediaSources,Genres&EnableImages=false&EnableUserData=false";
 
 // Every page of a list of items: its songs into `all`. path ends with its query.
 Reply pages(const std::string& path, std::vector<Song>& all)
@@ -445,12 +461,75 @@ Reply pages(const std::string& path, std::vector<Song>& all)
     return Reply::unreachable;
 }
 
+struct Library { std::string name, id, type; };
+
+// The user's libraries ("views"): /UserViews on Jellyfin 10.9 and later, /Users/<id>/Views before.
+Reply libraries(std::vector<Library>& out)
+{
+    Answer a;
+    call(a, "/UserViews?userId=" + url_encode(user_now()) + "&EnableImages=false&EnableUserData=false");
+    if (a.reply == Reply::error) {   // not there: an older Jellyfin
+        Answer b;
+        call(b, "/Users/" + url_encode(user_now()) + "/Views?userId=" + url_encode(user_now()) + "&EnableImages=false&EnableUserData=false");
+        if (b.reply == Reply::ok || b.reply == Reply::unreachable) a = std::move(b);
+    }
+    if (a.reply != Reply::ok) return a.reply;
+    const Json* items = a.get("Items");
+    if (!items || items->kind != Json::Arr) return Reply::error;
+    for (const Json& v : items->arr)
+        if (v.kind == Json::Obj && !text(v, "Id").empty())
+            out.push_back({text(v, "Name"), text(v, "Id"), lower(v.s("CollectionType"))});
+    return Reply::ok;
+}
+
+std::string library_list(const std::vector<Library>& libs)
+{
+    std::string out;
+    for (const Library& l : libs) out += (out.empty() ? "'" : ", '") + l.name + "'";
+    return out.empty() ? "none" : out;
+}
+
 Reply library_songs(std::vector<Song>& all)
 {
-    return pages("/Items?userId=" + url_encode(user_now()) +
-                     "&IncludeItemTypes=Audio&Recursive=true&SortBy=AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName"
-                     "&SortOrder=Ascending" + kSongFields,
-                 all);
+    const std::string query = "&IncludeItemTypes=Audio&Recursive=true&SortBy=AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName"
+                              "&SortOrder=Ascending" + std::string(kSongFields);
+    std::vector<Library> libs;
+    const Reply lr = libraries(libs);
+    if (lr == Reply::refused || lr == Reply::unreachable) return lr;
+    if (lr != Reply::ok) {
+        // A server that can't list libraries: every song at once, without knowing their library.
+        if (!g_cfg.libraries.empty()) {
+            L("jellyfin: the server didn't list its libraries, so library_source can't pick from them; reading all the music");
+        }
+        return pages("/Items?userId=" + url_encode(user_now()) + query, all);
+    }
+    // The libraries to read: the ones library_source names (any kind), or every one that can hold music.
+    std::vector<Library> pick;
+    if (g_cfg.libraries.empty()) {
+        for (const Library& l : libs)
+            if (l.type == "music" || l.type.empty() || l.type == "mixed") pick.push_back(l);
+    } else {
+        for (const std::string& want : g_cfg.libraries) {
+            const auto it = std::find_if(libs.begin(), libs.end(), [&](const Library& l) { return lower(l.name) == lower(want); });
+            if (it == libs.end()) L("jellyfin: library_source: there's no library named '%s' (this user has %s)", want.c_str(),
+                                    library_list(libs).c_str());
+            else if (std::none_of(pick.begin(), pick.end(), [&](const Library& l) { return l.id == it->id; })) pick.push_back(*it);
+        }
+    }
+    L("jellyfin: reading %zu librar%s: %s", pick.size(), pick.size() == 1 ? "y" : "ies", library_list(pick).c_str());
+    std::set<std::string> have;
+    for (const Song& s : all) have.insert(s.id);
+    for (const Library& l : pick) {
+        std::vector<Song> part;
+        const Reply r = pages("/Items?userId=" + url_encode(user_now()) + "&ParentId=" + url_encode(l.id) + query, part);
+        if (r != Reply::ok) return r;
+        for (Song& s : part) {
+            if (!have.insert(s.id).second || all.size() >= kMaxSongs) continue;   // a folder in two libraries: once
+            s.library = l.name;
+            all.push_back(std::move(s));
+        }
+    }
+    return Reply::ok;
 }
 
 Reply shuffled_songs(std::vector<Song>& all)
@@ -567,7 +646,7 @@ Step connect(std::string& version)
     return login();
 }
 
-std::string sources_text(size_t n) { return std::to_string(n) + (n == 1 ? " source" : " sources"); }
+std::string lists_text(size_t n) { return std::to_string(n) + (n == 1 ? " list" : " lists"); }
 
 void lister(const std::vector<JellyfinSource>& wanted, const OnList& on_list)
 {
@@ -576,8 +655,8 @@ void lister(const std::vector<JellyfinSource>& wanted, const OnList& on_list)
     std::set<std::string> added;   // playlists found through "*"
     std::string told;              // what the log says last, so it doesn't repeat itself
     size_t told_left = 0;
-    size_t ready = 0;              // sources with songs on Custom, for the status
-    const OnList counted = [&](int i, std::string name, std::vector<YtTrack> t, std::string key) {
+    size_t ready = 0;              // lists read with songs in them, for the status
+    const OnList counted = [&](int i, std::string name, std::vector<Track> t, std::string key) {
         if (!t.empty()) ++ready;
         on_list(i, std::move(name), std::move(t), std::move(key));
     };
@@ -599,10 +678,10 @@ void lister(const std::vector<JellyfinSource>& wanted, const OnList& on_list)
             } else {
                 const std::string head = "Connected (Jellyfin " + version + ")";
                 if (!todo.empty())
-                    set_status(head + ": " + sources_text(ready) + " on Custom, " + std::to_string(todo.size()) +
+                    set_status(head + ": " + lists_text(ready) + " read, " + std::to_string(todo.size()) +
                                " not read yet." + again);
                 else if (ready)
-                    set_status(head + ": " + sources_text(ready) + " on Custom. Switch to them on the radio wheel.");
+                    set_status(head + ": its music is on your stations. Tune to them on the radio wheel.");
                 else
                     set_status(head + ", but it gave no songs: check what this user can see in Jellyfin.");
             }
@@ -685,6 +764,23 @@ std::string jellyfin_authorization(const std::string& device_id, const std::stri
     return a;
 }
 
+// "Music; Vinyl Rips" -> {"Music", "Vinyl Rips"}; "*" or empty -> {} (every library).
+static std::vector<std::string> split_names(const std::string& v)
+{
+    std::vector<std::string> out;
+    size_t start = 0;
+    for (size_t i = 0; i <= v.size(); ++i) {
+        if (i == v.size() || v[i] == ';') {
+            const std::string one = trim(v.substr(start, i - start));
+            if (one == "*") return {};
+            if (!one.empty() && std::none_of(out.begin(), out.end(), [&](const std::string& o) { return lower(o) == lower(one); }))
+                out.push_back(one);
+            start = i + 1;
+        }
+    }
+    return out;
+}
+
 JellyfinConfig jellyfin_parse(const std::string& ini)
 {
     JellyfinConfig c;
@@ -704,6 +800,7 @@ JellyfinConfig jellyfin_parse(const std::string& ini)
         else if (key == "password") c.password = val;
         else if (key == "api_key") c.api_key = val;
         else if (key == "library") c.library = atoi(val.c_str()) != 0;
+        else if (key == "library_source") c.libraries = split_names(val);
         else if (key == "shuffle") c.shuffle = atoi(val.c_str()) != 0;
         else if (key == "max_bitrate") c.max_bitrate = atoi(val.c_str()) <= 0 ? 0 : std::clamp(atoi(val.c_str()), 32, 320);
         else if (key == "cache_mb") c.cache_mb = atoi(val.c_str());
@@ -746,7 +843,7 @@ void jellyfin_start(LogFn log, const JellyfinConfig& cfg, std::vector<JellyfinSo
     if (!GetComputerNameA(pc, &n)) pc[0] = 0;
     g_device = md5(std::string("gta6-custom-radio\n") + pc + "\n" + g_cfg.server + "\n" + lower(g_cfg.username));
     CreateDirectoryW((cfg.dir + L"\\cache").c_str(), nullptr);
-    L("jellyfin: server %s, %zu source(s) asked for in jellyfin.ini%s", g_cfg.server.c_str(), wanted.size(),
+    L("jellyfin: server %s, %zu list(s) to read for the stations%s", g_cfg.server.c_str(), wanted.size(),
       g_cfg.api_key.empty() ? "" : " (logging in with an API key)");
     jellyfin_songs().start(log, cfg.dir + L"\\cache\\jellyfin", cfg.cache_mb, fetch);
     g_lister = std::thread([wanted = std::move(wanted), on_list = std::move(on_list)] {
@@ -776,11 +873,11 @@ std::string jellyfin_status()
 
 namespace {
 
-// The in-game settings' keys and the jellyfin.ini keys they stand for ("jellyfin_playlists" is worked out).
+// The in-game settings' keys and the jellyfin.ini keys they stand for.
 constexpr std::pair<const char*, const char*> kMenuKeys[] = {
     {"jellyfin", "enabled"},          {"jellyfin_server", "server"},     {"jellyfin_username", "username"},
-    {"jellyfin_password", "password"}, {"jellyfin_api_key", "api_key"},   {"jellyfin_library", "library"},
-    {"jellyfin_shuffle", "shuffle"},  {"jellyfin_max_bitrate", "max_bitrate"}, {"jellyfin_cache_mb", "cache_mb"},
+    {"jellyfin_password", "password"}, {"jellyfin_api_key", "api_key"},   {"jellyfin_library_source", "library_source"},
+    {"jellyfin_max_bitrate", "max_bitrate"}, {"jellyfin_cache_mb", "cache_mb"},
 };
 
 // A setting's line in jellyfin.ini, read the way jellyfin_parse reads it. Offsets into the text: the line is
@@ -822,15 +919,7 @@ const char* ini_key(const std::string& menu_key)
 std::map<std::string, std::string> jellyfin_menu_values(const std::string& ini)
 {
     std::map<std::string, std::string> raw;
-    bool has_playlist = false, all = false;
-    for (const IniLine& l : ini_lines(ini)) {
-        if (l.key == "playlist") {
-            has_playlist = true;
-            all |= l.val == "*";
-        } else {
-            raw[l.key] = l.val;
-        }
-    }
+    for (const IniLine& l : ini_lines(ini)) raw[l.key] = l.val;
     std::map<std::string, std::string> m;
     for (const auto& [menu, key] : kMenuKeys) {
         const auto it = raw.find(key);
@@ -838,12 +927,16 @@ std::map<std::string, std::string> jellyfin_menu_values(const std::string& ini)
         std::string v = it->second;
         const int n = atoi(v.c_str());
         const std::string k = key;
-        if (k == "enabled" || k == "library" || k == "shuffle") v = n != 0 ? "1" : "0";
+        if (k == "enabled") v = n != 0 ? "1" : "0";
         else if (k == "max_bitrate") v = std::to_string(n <= 0 ? 0 : std::clamp(n, 32, 320));
         else if (k == "cache_mb") v = std::to_string(std::max(256, n));   // the cache's smallest size
+        else if (k == "library_source") {   // as the plugin reads it: "*" is every library, like empty
+            std::string joined;
+            for (const std::string& name : split_names(v)) joined += (joined.empty() ? "" : "; ") + name;
+            v = joined;
+        }
         m[menu] = v;
     }
-    if (has_playlist) m["jellyfin_playlists"] = all ? "1" : "0";
     return m;
 }
 
@@ -857,35 +950,6 @@ std::string jellyfin_menu_edit(const std::string& ini, const std::string& menu_k
         if (!out.empty() && out.back() != '\n') out += nl;
         out += line + nl;
     };
-    if (menu_key == "jellyfin_playlists") {
-        std::vector<const IniLine*> pl;
-        for (const IniLine& l : lines)
-            if (l.key == "playlist") pl.push_back(&l);
-        const auto has = [&](auto test) { return std::any_of(pl.begin(), pl.end(), [&](const IniLine* l) { return test(l->val); }); };
-        if (value == "1") {
-            // No playlist= line at all already means every playlist.
-            if (pl.empty() || has([](const std::string& v) { return v == "*"; })) return out;
-            for (const IniLine* l : pl)   // an empty playlist= line becomes playlist=*
-                if (l->val.empty()) return out.replace(l->value, l->end - l->value, "*");
-            return out.insert(pl.back()->end, nl + "playlist=*");
-        }
-        if (pl.empty()) {   // the default is every playlist: say none
-            append("playlist=");
-            return out;
-        }
-        // The playlist=* lines go. With no other playlist and no empty line left, the first says "none".
-        bool keep_one = !has([](const std::string& v) { return v != "*"; });
-        const IniLine* first = nullptr;
-        for (const IniLine* l : pl)
-            if (l->val == "*" && !first) first = l;
-        for (auto it = pl.rbegin(); it != pl.rend(); ++it) {
-            const IniLine* l = *it;
-            if (l->val != "*") continue;
-            if (keep_one && l == first) out.replace(l->value, l->end - l->value, "");
-            else out.erase(l->begin, l->next - l->begin);
-        }
-        return out;
-    }
     const char* key = ini_key(menu_key);
     if (!key) return ini;
     std::string v = value;

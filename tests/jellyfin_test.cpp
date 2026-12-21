@@ -200,12 +200,12 @@ bool authorized(const Request& r, const std::string& token = kToken) { return r.
 
 // The sources as plugin.cpp gets them.
 struct Lists {
-    struct One { int index; std::string name, key; std::vector<fm::YtTrack> tracks; };
+    struct One { int index; std::string name, key; std::vector<fm::Track> tracks; };
     std::mutex mu;
     std::vector<One> got;
     auto sink()
     {
-        return [this](int i, std::string n, std::vector<fm::YtTrack> t, std::string k) {
+        return [this](int i, std::string n, std::vector<fm::Track> t, std::string k) {
             std::lock_guard<std::mutex> lk(mu);
             got.push_back({i, std::move(n), std::move(k), std::move(t)});
         };
@@ -250,7 +250,9 @@ std::wstring get(const std::string& id)
 void settings()
 {
     const auto def = fm::jellyfin_parse(fm::kDefaultJellyfinIni);
-    CHECK(!def.on() && def.library && def.shuffle && def.playlists == std::vector<std::string>{"*"});
+    CHECK(!def.on() && def.library && def.shuffle && def.playlists == std::vector<std::string>{"*"} && def.libraries.empty());
+    CHECK((fm::jellyfin_parse("library_source = Music ;; vinyl rips;MUSIC").libraries == std::vector<std::string>{"Music", "vinyl rips"}));
+    CHECK(fm::jellyfin_parse("library_source=Music; *").libraries.empty());   // * = every library
     CHECK(def.max_bitrate == 0 && def.cache_mb == 2048 && def.api_key.empty());
 
     const auto c = fm::jellyfin_parse("; note\r\nSERVER = media.example:8096/jf/web/index.html#!/home.html \r\nusername=me\r\n"
@@ -284,16 +286,16 @@ void menu_settings()
 
     const auto def = fm::jellyfin_menu_values(fm::kDefaultJellyfinIni);
     CHECK((def == M{{"jellyfin", "1"}, {"jellyfin_server", ""}, {"jellyfin_username", ""}, {"jellyfin_password", ""},
-                    {"jellyfin_api_key", ""}, {"jellyfin_library", "1"}, {"jellyfin_shuffle", "1"},
-                    {"jellyfin_max_bitrate", "0"}, {"jellyfin_cache_mb", "2048"}, {"jellyfin_playlists", "1"}}));
+                    {"jellyfin_api_key", ""}, {"jellyfin_library_source", ""},
+                    {"jellyfin_max_bitrate", "0"}, {"jellyfin_cache_mb", "2048"}}));
     const auto v = fm::jellyfin_menu_values("Enabled = yes\nserver=192.168.1.20:8096/web/\npassword=\" a ;b#\"\nlibrary=2\n"
-                                            "max_bitrate=999\ncache_mb=10\nplaylist=Road Trip\n# playlist=*\n");
+                                            "max_bitrate=999\ncache_mb=10\nplaylist=Road Trip\nlibrary_source=Music;;Vinyl \n");
     CHECK(v.at("jellyfin") == "0" && v.at("jellyfin_server") == "192.168.1.20:8096/web/" && v.at("jellyfin_password") == " a ;b#");
-    CHECK(v.at("jellyfin_library") == "1" && v.at("jellyfin_max_bitrate") == "320" && v.at("jellyfin_cache_mb") == "256");
-    CHECK(v.at("jellyfin_playlists") == "0" && !v.count("jellyfin_username") && !v.count("jellyfin_shuffle"));
+    CHECK(v.at("jellyfin_max_bitrate") == "320" && v.at("jellyfin_cache_mb") == "256");
+    CHECK(v.at("jellyfin_library_source") == "Music; Vinyl");
+    CHECK(!v.count("jellyfin_username") && !v.count("jellyfin_library") && !v.count("jellyfin_playlists"));
     CHECK(fm::jellyfin_menu_values("max_bitrate=5").at("jellyfin_max_bitrate") == "32");
-    CHECK(!fm::jellyfin_menu_values("").count("jellyfin_playlists"));
-    CHECK(fm::jellyfin_menu_values("playlist=\nplaylist=*").at("jellyfin_playlists") == "1");
+    CHECK(fm::jellyfin_menu_values("library_source=*").at("jellyfin_library_source").empty());
 
     const auto edit = [](const std::string& ini, const std::string& k, const std::string& val) {
         const std::string out = fm::jellyfin_menu_edit(ini, k, val);
@@ -321,19 +323,12 @@ void menu_settings()
     CHECK(fm::jellyfin_menu_edit(ini, "jellyfin_password", "two\nlines") == ini);   // never a line of its own
     CHECK(fm::jellyfin_menu_edit(ini, "jellyfin_unknown", "1") == ini);
 
-    // Every music playlist on and off; playlists picked by name in jellyfin.ini stay.
-    CHECK(edit("server=a\n", "jellyfin_playlists", "0") == "server=a\nplaylist=\n");
-    CHECK(fm::jellyfin_menu_edit("server=a\n", "jellyfin_playlists", "1") == "server=a\n");   // no line is every playlist
-    CHECK(edit("playlist=\nmax_bitrate=0\n", "jellyfin_playlists", "1") == "playlist=*\nmax_bitrate=0\n");
-    CHECK(edit("playlist=*\nmax_bitrate=0\n", "jellyfin_playlists", "0") == "playlist=\nmax_bitrate=0\n");
-    CHECK(edit("playlist=A\r\nplaylist=B\r\nx=1\r\n", "jellyfin_playlists", "1") == "playlist=A\r\nplaylist=B\r\nplaylist=*\r\nx=1\r\n");
-    CHECK(edit("playlist=*\nplaylist=A\nplaylist=*\n", "jellyfin_playlists", "0") == "playlist=A\n");
-    CHECK(edit("playlist = * \nplaylist=*", "jellyfin_playlists", "0") == "playlist = \n");
-    const auto picked = fm::jellyfin_parse(edit("playlist=A\nplaylist=B\n", "jellyfin_playlists", "1")).playlists;
-    CHECK((picked == std::vector<std::string>{"A", "B", "*"}));
-    CHECK(fm::jellyfin_parse(edit(fm::kDefaultJellyfinIni, "jellyfin_playlists", "0")).playlists.empty());
-    CHECK((fm::jellyfin_parse(edit(edit(fm::kDefaultJellyfinIni, "jellyfin_playlists", "0"), "jellyfin_playlists", "1")).playlists ==
-           std::vector<std::string>{"*"}));
+    // Libraries: the line is written as given, and reads back the same.
+    CHECK(edit(fm::kDefaultJellyfinIni, "jellyfin_library_source", "Music; Vinyl Rips").find("\nlibrary_source=Music; Vinyl Rips\n") !=
+          std::string::npos);
+    CHECK((fm::jellyfin_parse(edit("server=a\n", "jellyfin_library_source", "Music; Vinyl Rips")).libraries ==
+           std::vector<std::string>{"Music", "Vinyl Rips"}));
+    CHECK(edit("library_source=Music\n", "jellyfin_library_source", "") == "library_source=\n");
 }
 
 void sources_and_login()
@@ -381,7 +376,7 @@ void sources_and_login()
     }
     CHECK(in_log("connected to " + s.url() + " (Jellyfin 10.11.5)") && in_log("no music playlist named 'Nowhere'"));
     CHECK(until([] { return fm::jellyfin_status().rfind("Connected", 0) == 0; }));
-    CHECK(fm::jellyfin_status() == "Connected (Jellyfin 10.11.5): 4 sources on Custom. Switch to them on the radio wheel.");
+    CHECK(fm::jellyfin_status() == "Connected (Jellyfin 10.11.5): its music is on your stations. Tune to them on the radio wheel.");
     // The library in pages of 500; one login; the password only in its body, the token only in the header.
     CHECK(s.count("/Users/AuthenticateByName") == 1 && s.count("/Playlists/p3/Items") == 0);
     size_t pages = 0;
@@ -604,7 +599,7 @@ void server_down_then_up()
     CHECK(until([&] { return x.lists.size() == 3; }, 25000));
     CHECK(x.lists.size() == 3 && x.lists.got[0].key == "library" && x.lists.got[1].name == "A" && x.lists.got[2].name == "B");
     CHECK(s.count("/Users/AuthenticateByName") == 1);
-    CHECK(until([] { return fm::jellyfin_status().find(": 3 sources on Custom.") != std::string::npos; }));
+    CHECK(until([] { return fm::jellyfin_status().find(": its music is on your stations.") != std::string::npos; }));
 }
 
 // Closing the game doesn't wait for a server that has stopped answering, whatever it was asked for.
@@ -630,6 +625,49 @@ void hanging_server()
         }
         CHECK(GetTickCount64() - t0 < 1000);
         over = true;
+    }
+}
+
+// library_source: which libraries are read, and each song knows its library.
+void libraries()
+{
+    Server s([](const Request& r) -> Response {
+        if (r.path == "/System/Info/Public") return {public_info()};
+        if (r.path == "/Users/AuthenticateByName") return login(r);
+        if (!authorized(r) || r["userId"] != kUserId) return {"", 401};
+        if (r.path == "/UserViews")
+            return {items({R"({"Id":"lm","Name":"Music","CollectionType":"music"})",
+                           R"({"Id":"lv","Name":"Movies","CollectionType":"movies"})",
+                           R"({"Id":"lr","Name":"Vinyl Rips","CollectionType":"music"})",
+                           R"({"Id":"lx","Name":"Mixed"})",
+                           R"({"Id":"lp","Name":"Playlists","CollectionType":"playlists"})"})};
+        if (r.path == "/Items" && r["IncludeItemTypes"] == "Audio") {
+            const std::string p = r["ParentId"];
+            if (p == "lm") return {items({song("m1"), song("m2"), song("both")})};
+            if (p == "lr") return {items({song("r1"), song("both")})};
+            if (p == "lx") return {items({song("x1")})};
+            if (p == "lv") return {items({song("v1")})};
+            return {"", 400};   // every library at once: not used when the libraries can be listed
+        }
+        return {"", 404};
+    });
+    auto library_of = [](const std::vector<fm::Track>& t) {
+        std::string out;
+        for (const auto& x : t) out += x.title.substr(5) + "@" + x.library + " ";
+        return out;
+    };
+    {
+        Session x(config(s, "shuffle=0\nplaylist=\n"));   // library_source empty: every library that can hold music
+        CHECK(until([&] { return x.lists.size() == 1; }));
+        if (x.lists.size() == 1)
+            CHECK(library_of(x.lists.got[0].tracks) == "m1@Music m2@Music both@Music r1@Vinyl Rips x1@Mixed ");
+        CHECK(in_log("reading 3 libraries: 'Music', 'Vinyl Rips', 'Mixed'"));
+    }
+    {
+        Session x(config(s, "shuffle=0\nplaylist=\nlibrary_source=vinyl rips; Nope; Movies\n"));   // named: any kind
+        CHECK(until([&] { return x.lists.size() == 1; }));
+        if (x.lists.size() == 1) CHECK(library_of(x.lists.got[0].tracks) == "r1@Vinyl Rips both@Vinyl Rips v1@Movies ");
+        CHECK(in_log("there's no library named 'Nope' (this user has 'Music', 'Movies', 'Vinyl Rips', 'Mixed', 'Playlists')"));
     }
 }
 
@@ -661,7 +699,7 @@ int wmain(int argc, wchar_t** argv)
         {"settings", settings}, {"in-game settings", menu_settings}, {"sources and login", sources_and_login}, {"songs", songs},
         {"bitrate limit", bitrate_limit}, {"refused login", refused_login}, {"API key", api_key},
         {"login again", relogin}, {"server down, then up", server_down_then_up},
-        {"hanging server", hanging_server}, {"not a Jellyfin server", not_jellyfin}};
+        {"hanging server", hanging_server}, {"libraries", libraries}, {"not a Jellyfin server", not_jellyfin}};
     for (const auto& [name, test] : tests) {
         const int before = failures;
         test();

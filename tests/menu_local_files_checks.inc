@@ -68,12 +68,14 @@ static int check_local_library(const fs::path& root)
     put(watch/L"arrived.wav","new before subscription");
     g_watch_quit=CreateEventW(nullptr,TRUE,FALSE,nullptr);
     REQUIRE(g_watch_quit);
-    g_local_songs=false;
+    {std::lock_guard<std::mutex> lk(g_songs.mu); g_songs.files.clear(); g_songs.files_changed=false;}
+    auto handed=[]{std::lock_guard<std::mutex> lk(g_songs.mu); return g_songs.files_changed && g_songs.files.size()==1;};
     std::thread watcher(watch_music,watch.wstring(),known);
     const auto deadline=GetTickCount64()+5000;
-    while (!g_local_songs.load() && GetTickCount64()<deadline) Sleep(10);
+    while (!handed() && GetTickCount64()<deadline) Sleep(10);
     SetEvent(g_watch_quit); watcher.join(); CloseHandle(g_watch_quit); g_watch_quit=nullptr;
-    REQUIRE(g_local_songs.exchange(false)); // no post-subscription filesystem event was needed
-    std::cout<<"Local watcher: published a startup-gap song without any later folder change.\n";
+    REQUIRE(handed()); // no post-subscription filesystem event was needed
+    {std::lock_guard<std::mutex> lk(g_songs.mu); g_songs.files.clear(); g_songs.files_changed=false;}
+    std::cout<<"Local watcher: handed a startup-gap song to the stations without any later folder change.\n";
     return 0;
 }

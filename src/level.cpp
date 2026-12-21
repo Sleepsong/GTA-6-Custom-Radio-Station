@@ -2,7 +2,6 @@
 #include "level.hpp"
 #include "loudness.hpp"
 #include "tags.hpp"
-#include "youtube.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -65,7 +64,6 @@ std::unordered_map<std::string, Entry> g_cache;
 std::deque<std::string> g_first;        // measure these before anything else (the playing song)
 std::deque<std::string> g_background;   // the rest
 std::set<std::string> g_queued;         // in either queue
-std::vector<std::string> g_waiting_yt;  // YouTube songs still downloading
 std::set<std::string> g_failed;         // couldn't be read: don't try again this session
 std::thread g_thread;
 std::atomic<bool> g_stop{true};
@@ -139,7 +137,7 @@ void worker(std::vector<std::wstring> files)
     level_add_files(files);
 
     size_t done = 0, failed = 0;
-    unsigned long long started = 0, last_yt_check = 0;
+    unsigned long long started = 0;
     bool reported = true;
     while (!g_stop) {
         bool album;
@@ -153,18 +151,6 @@ void worker(std::vector<std::wstring> files)
         bool first = false;
         {
             std::unique_lock<std::mutex> lk(g_mu);
-            // YouTube songs that finished downloading join the background queue.
-            const unsigned long long now = GetTickCount64();
-            if (!g_waiting_yt.empty() && now - last_yt_check > 5000) {
-                last_yt_check = now;
-                std::vector<std::string> still;
-                for (const std::string& k : g_waiting_yt) {
-                    std::wstring path;
-                    if (yt_cached(k.substr(3), path)) queue(k, false);
-                    else still.push_back(k);
-                }
-                g_waiting_yt.swap(still);
-            }
             if (g_first.empty() && g_background.empty()) {
                 if (!reported && g_log) {
                     g_log("level: background measuring done: %zu songs in %.0f s%s", done,
@@ -188,16 +174,6 @@ void worker(std::vector<std::wstring> files)
             if (!std::isnan(t.rg_track) || (album && !std::isnan(t.rg_album))) continue;
         }
         if (!first && reported) { reported = false; started = GetTickCount64(); done = 0; failed = 0; }
-        // YouTube: only a downloaded song can be measured.
-        if (key.rfind("yt:", 0) == 0) {
-            std::wstring path;
-            if (!yt_cached(key.substr(3), path)) {
-                std::lock_guard<std::mutex> lk(g_mu);
-                if (std::find(g_waiting_yt.begin(), g_waiting_yt.end(), key) == g_waiting_yt.end())
-                    g_waiting_yt.push_back(key);
-                continue;
-            }
-        }
         double lufs = -200, peak = 0;
         const unsigned long long t0 = GetTickCount64();
         if (!level_measure_song(key, &lufs, &peak, g_stop)) {
@@ -226,7 +202,6 @@ void worker(std::vector<std::wstring> files)
 } // namespace
 
 std::string level_key_file(const std::wstring& path) { return "f:" + narrow(path); }
-std::string level_key_youtube(const std::string& id) { return "yt:" + id; }
 
 void level_configure(const LevelConfig& cfg)
 {
@@ -252,7 +227,7 @@ void level_start(LogFn log, const std::wstring& data_dir, const LevelConfig& cfg
     {
         std::lock_guard<std::mutex> lk(g_mu);
         g_cache.clear(); g_first.clear(); g_background.clear(); g_queued.clear();
-        g_waiting_yt.clear(); g_failed.clear();
+        g_failed.clear();
         load_cache();
     }
     level_configure(cfg);
@@ -310,16 +285,6 @@ bool level_gain(const LevelConfig& cfg, const std::string& key, const TrackTags*
     queue(key, true);
     *why = "not measured yet (measuring it now)";
     return false;
-}
-
-void level_note_youtube(const std::vector<std::string>& ids)
-{
-    if (g_stop) return;
-    std::lock_guard<std::mutex> lk(g_mu);
-    for (const std::string& id : ids) {
-        const std::string key = level_key_youtube(id);
-        if (!cached(key)) queue(key, false);
-    }
 }
 
 } // namespace fm

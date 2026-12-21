@@ -32,7 +32,7 @@ exit /b %GTA6CR_EXIT%
 #  - Optionally installs or updates VISE (letilav0/VISE): downloads the latest VISE Runner Bundle and runs VISE's own
 #    installer (Install-VISE.cmd /install), so VISE's files go exactly where VISE puts them.
 #  - Installs or updates GTA6 Custom Radio (Sleepsong/GTA-6-Custom-Radio-Station) from the accompanying ZIP or, for the standalone installer, its latest release.
-#    Your settings (radio.ini), YouTube links, music, logo and cache are never overwritten.
+#    Your settings (radio.ini, jellyfin.ini), stations, station icons, music, logo and cache are never overwritten.
 # Usage: double-click for the menu, drag your runner folder onto this file, or
 #        Install-GTA6-Custom-Radio.cmd /install "<runner folder>" [/skipvise | /kerosene]  |  /uninstall "<runner folder>"  |  /help
 
@@ -602,12 +602,9 @@ function Copy-ModFiles([string]$src, [string]$dir, [string]$profilePath) {
     New-Item -ItemType Directory -Force -Path $data | Out-Null
     Copy-Item -LiteralPath (Join-Path $src "plugins\$DATA_NAME.asi") -Destination (Join-Path $plugins "$DATA_NAME.asi") -Force
     $srcData = Join-Path $src "plugins\$DATA_NAME"
-    # Only Vodka uses the optional Soloist worker. Older release ZIPs do not include it.
-    $soloist = Join-Path $srcData 'Soloist.Native.exe'
-    if ((Test-Path -LiteralPath (Join-Path $dir 'vodka.exe') -PathType Leaf) -and
-        (Test-Path -LiteralPath $soloist -PathType Leaf)) {
-        Copy-Item -LiteralPath $soloist -Destination $data -Force
-    }
+    # This edition has no Soloist worker: take away one an older version left behind.
+    $soloist = Join-Path $data 'Soloist.Native.exe'
+    if (Test-Path -LiteralPath $soloist -PathType Leaf) { Remove-Item -LiteralPath $soloist -Force -ErrorAction SilentlyContinue }
     # The HUD loads its theme next to the plugin, not from an integrated host's shared profile.
     # Fill gaps on updates without replacing a player's own font or button artwork.
     $srcTheme = Join-Path $srcData 'radio-menu-theme'
@@ -638,7 +635,7 @@ function Copy-ModFiles([string]$src, [string]$dir, [string]$profilePath) {
     }
     # Your files: only when you don't have them yet (new settings are added to radio.ini by the mod itself).
     $kept = @()
-    foreach ($f in @('radio.ini', 'youtube.txt')) {
+    foreach ($f in @('radio.ini')) {
         $s = Join-Path $srcData $f
         $d = Join-Path $data $f
         if (-not (Test-Path -LiteralPath $s -PathType Leaf)) { continue }
@@ -650,7 +647,7 @@ function Copy-ModFiles([string]$src, [string]$dir, [string]$profilePath) {
         $note = Join-Path $srcData 'music\put your music here.txt'
         if (Test-Path -LiteralPath $note -PathType Leaf) { Copy-Item -LiteralPath $note -Destination $music }
     }
-    if ($kept.Count -gt 0) { Write-Ok ("Kept your " + ($kept -join ' and ') + '; your music, logo and YouTube cache are untouched') }
+    if ($kept.Count -gt 0) { Write-Ok ("Kept your " + ($kept -join ' and ') + '; your stations, icons, music and cache are untouched') }
 }
 
 function Install-Mod([string]$dir, [string]$profilePath) {
@@ -741,11 +738,11 @@ function Invoke-Install([string]$preselected, [switch]$SkipVise, [switch]$Kerose
     Write-Host ''
     Write-Host '  Next:' -ForegroundColor White
     Write-Host "    1. Put your music (MP3, FLAC, WAV, OGG, MP4, M4A) in:  $data\music" -ForegroundColor Gray
-    Write-Host "    2. Optional: YouTube / YouTube Music links in $data\youtube.txt" -ForegroundColor Gray
+    Write-Host "    2. Make your stations: one .ini file per station in $data\stations (see README.txt)" -ForegroundColor Gray
     if ($mode -eq 'keep' -and !$state.Complete) {
         Write-Warn 'Install a compatible VISE runtime before starting the game.'
     } else {
-        Write-Host '    3. Start the game, get in a car and pick Custom on the radio wheel.' -ForegroundColor Gray
+        Write-Host '    3. Start the game, get in a car and pick one of your stations on the radio wheel.' -ForegroundColor Gray
     }
     Write-Host "    Settings: $data\radio.ini   Help: $data\README.txt" -ForegroundColor Gray
     Write-Host ''
@@ -784,7 +781,7 @@ function Invoke-Uninstall([string]$preselected) {
     }
     if (Test-Path -LiteralPath $data) {
         Write-Host ''
-        Write-Host "  $data holds your music, settings, YouTube links and YouTube cache." -ForegroundColor Gray
+        Write-Host "  $data holds your music, settings, stations, station icons and cache." -ForegroundColor Gray
         if (Read-YesNo '  Delete that folder too?' $false) {
             Remove-Item -LiteralPath $data -Recurse -Force
             Write-Ok "Deleted $data"

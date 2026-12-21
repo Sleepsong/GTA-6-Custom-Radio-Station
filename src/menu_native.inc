@@ -30,10 +30,10 @@ constexpr Placement settings_order[]={
     {"pad_wheel_next_track",controls_tab,wheel_section,"Next song"},
     {"pad_wheel_prev_track",controls_tab,wheel_section,"Previous song"},
     {"scrub_step_seconds",controls_tab,wheel_section,"Seek step (seconds)"},
-    {"pad_wheel_source",controls_tab,wheel_section,"Next source"},
-    {"pad_wheel_hold_next_source",controls_tab,wheel_section,"Next source (hold)"},
-    {"pad_wheel_hold_prev_source",controls_tab,wheel_section,"Previous source (hold)"},
-    {"source_hold_seconds",controls_tab,wheel_section,"Source hold (seconds)"},
+    {"pad_wheel_source",controls_tab,wheel_section,"Next station"},
+    {"pad_wheel_hold_next_source",controls_tab,wheel_section,"Next station (hold)"},
+    {"pad_wheel_hold_prev_source",controls_tab,wheel_section,"Previous station (hold)"},
+    {"source_hold_seconds",controls_tab,wheel_section,"Station hold (seconds)"},
     {"pad_wheel_pause",controls_tab,wheel_section,"Play / pause (hold)"},
     {"pause_hold_seconds",controls_tab,wheel_section,"Play / pause hold (seconds)"},
     {"pad_wheel_hold_repeat",controls_tab,wheel_section,"Repeat song (hold)"},
@@ -46,8 +46,8 @@ constexpr Placement settings_order[]={
     {"key_pause",controls_tab,keyboard_section,"Play / pause"},
     {"key_next_track",controls_tab,keyboard_section,"Next song"},
     {"key_prev_track",controls_tab,keyboard_section,"Previous song"},
-    {"key_next_source",controls_tab,keyboard_section,"Next source"},
-    {"key_prev_source",controls_tab,keyboard_section,"Previous source"},
+    {"key_next_source",controls_tab,keyboard_section,"Next station"},
+    {"key_prev_source",controls_tab,keyboard_section,"Previous station"},
     {"key_vol_up",controls_tab,keyboard_section,"Volume up"},
     {"key_vol_down",controls_tab,keyboard_section,"Volume down"},
     {"key_scrub_fwd",controls_tab,keyboard_section,"Seek forward"},
@@ -60,21 +60,6 @@ constexpr Placement settings_order[]={
     {"level_mode",advanced_tab,"Audio","Loudness mode"},
     {"level_target",advanced_tab,"Audio","Target loudness"},
     {"now_playing_seconds",advanced_tab,"Playback","Now Playing time (ms)"},
-    {"youtube_cache_mb",advanced_tab,"YouTube","Cache size (MiB)"},
-    {"youtube_preload",advanced_tab,"YouTube","Preload"},
-    {"youtube_preload_songs",advanced_tab,"YouTube","Preload songs"},
-    {"youtube_preload_mb",advanced_tab,"YouTube","Preload size (MiB)"},
-    {"spotify_player",advanced_tab,"Spotify","Player"},
-    {"spotify_launch",advanced_tab,"Spotify","Open Spotify if closed"},
-    {"spotify_boost",advanced_tab,"Spotify","Spotify boost"},
-    {"soloist_prepare_early",advanced_tab,"Spotifast / Soloist","Prepare early"},
-    {"soloist_volume_mode",advanced_tab,"Spotifast / Soloist","In-app mode"},
-    {"soloist_game_volume",advanced_tab,"Spotifast / Soloist","In-app volume (%)"},
-    {"soloist_restore_volume",advanced_tab,"Spotifast / Soloist","Restore on exit"},
-    {"apple_music_player",advanced_tab,"Apple Music","Player"},
-    {"apple_music_launch",advanced_tab,"Apple Music","Open Apple Music if closed"},
-    {"apple_music_boost",advanced_tab,"Apple Music","Apple Music boost"},
-    {"tidal_launch",advanced_tab,"TIDAL","Open TIDAL if closed"},
     {"jellyfin_api_key",advanced_tab,"Jellyfin","API key"},
     {"jellyfin_max_bitrate",advanced_tab,"Jellyfin","Max bitrate (kbit/s)"},
     {"jellyfin_cache_mb",advanced_tab,"Jellyfin","Cache size (MiB)"},
@@ -82,8 +67,8 @@ constexpr Placement settings_order[]={
     {"pad_pause",advanced_tab,pad_section,"Play / pause"},
     {"pad_next_track",advanced_tab,pad_section,"Next song","pad_wheel_next_track"},
     {"pad_prev_track",advanced_tab,pad_section,"Previous song","pad_wheel_prev_track"},
-    {"pad_next_source",advanced_tab,pad_section,"Next source","pad_wheel_source"},
-    {"pad_prev_source",advanced_tab,pad_section,"Previous source"},
+    {"pad_next_source",advanced_tab,pad_section,"Next station","pad_wheel_source"},
+    {"pad_prev_source",advanced_tab,pad_section,"Previous station"},
     {"pad_vol_up",advanced_tab,pad_section,"Volume up","pad_wheel_vol_up"},
     {"pad_vol_down",advanced_tab,pad_section,"Volume down","pad_wheel_vol_down"},
     {"pad_shuffle",advanced_tab,pad_section,"Toggle shuffle"},
@@ -94,9 +79,11 @@ constexpr Placement settings_order[]={
 // Negative minima split the fill at zero and displace the handle. Keep
 // physical units in the label/editor and send only a percentage to the game.
 bool audio_meter(const Field& f){
-    return f.key=="music_boost" || f.key=="level_target" || f.key=="spotify_boost" || f.key=="apple_music_boost";
+    return f.key=="music_boost" || f.key=="level_target";
 }
 constexpr int full_scale=100;
+// The Jellyfin cache slider spans up to 16 GiB (further for a larger saved size); Select enters any size.
+constexpr int cache_slider_mib=16*1024;
 // Wheel hold times move in tenths of a second; Now Playing time in milliseconds.
 bool hold_time(const Field& f){
     return f.key=="pause_hold_seconds" || f.key=="repeat_hold_seconds" || f.key=="source_hold_seconds";
@@ -119,10 +106,10 @@ std::string keycap(const Field& f,std::string name){
     for(size_t i=1;i<name.size();++i)name[i]=char(std::tolower((unsigned char)name[i]));
     return name;
 }
-// Restore All on a tab leaves the Jellyfin login alone: retyping a password is no default.
+// Restore All on a tab leaves the Jellyfin login and its library names alone: retyping them is no default.
 bool kept_on_restore_all(const Field& f){
     return f.key=="jellyfin_server" || f.key=="jellyfin_username" || f.key=="jellyfin_password" ||
-           f.key=="jellyfin_api_key";
+           f.key=="jellyfin_api_key" || f.key=="jellyfin_library_source";
 }
 std::string control_name(const Field& f){
     const auto p=placement(f);
@@ -153,12 +140,11 @@ void NativePane::open(const Actions& a){
     menu.open();
     layout();
     current_tab=-1;
-    status_due=jellyfin_due=0;
-    status.clear();
+    jellyfin_due=0;
     refresh();
 }
 void NativePane::cancel(){
-    files.cancel(); links.cancel();
+    files.cancel();
     page=Page::root;focus_id.clear();return_id.clear();
     ++edit_token;
     menu.spec=nullptr;
@@ -171,7 +157,7 @@ void NativePane::cancel(){
 void NativePane::close(){
     menu.close();
     cancel();
-    files.load({});links.load({});
+    files.load({});
     rows.clear();
     current_tab=-1;
 }
@@ -211,7 +197,6 @@ void NativePane::refresh(){
         bool modified=false;
         if(t==sources_tab){
             add(t,"Library","files.open","Local Files","Browse your songs, open the music folder or remove a song from your library.",NativeRow::action,0,1,true);
-            add(t,"Library","links.open","YouTube Links","Add or remove YouTube and YouTube Music links, or retry a failed link.\n\n"+youtube_access,NativeRow::action,0,1,true);
         }
         for(const auto f:pages[t]){
             auto p=placement(*f);
@@ -241,7 +226,7 @@ void NativePane::refresh(){
             auto paragraph=[&](const std::string& text){
                 if(!text.empty())help+="\n\n"+text;
             };
-            const bool original_text=(key=="station_name" || key=="song_lines") && value("custom_text")=="0";
+            const bool original_text=key=="song_lines" && value("custom_text")=="0";
             if(enabled && !original_text)paragraph(f->note);
             if(key=="jellyfin"){
                 jellyfin_seen=menu.jellyfin_state();
@@ -270,30 +255,8 @@ void NativePane::refresh(){
                     paragraph("Set Controls preset to Custom to change this.");
                 else if(key.starts_with("pad_wheel_vol_") || key=="volume_step")
                     paragraph("Turn on \"Wheel volume controls\" first.");
-                else if(key.starts_with("soloist_"))
-                    paragraph(value("game_sound")!="1" || upper(value("mode"))!="WHEEL" ?
-                        "Soloist needs wheel mode and game sound. Separate playback uses the standard player." :
-                        value("spotify")!="1" || upper(value("spotify_player"))=="BROWSER" ?
-                        "Enable Spotify, select Automatic or Desktop app, then restart the game." :
-                        value("soloist_prepare_early")!="1" ?
-                        "Enable Prepare early and restart the game." :
-                        "Choose Limit or Fixed to manage the app volume.");
                 else if(key=="level_target" || key=="level_mode")
                     paragraph("Turn on \"Even out song volume\" in Playback.");
-                else if(key.starts_with("spotify_") && value("spotify")!="1")
-                    paragraph("Turn on Spotify in Sources.");
-                else if(key.starts_with("spotify_") && upper(value("spotify_player"))=="BROWSER")
-                    paragraph("Set Player to Automatic or Desktop app.");
-                else if(key.starts_with("youtube_preload") && std::atoi(value("youtube_cache_mb").c_str())<=0)
-                    paragraph("Turn on the cache first: set Cache size above 0.");
-                else if(key=="youtube_preload_songs")
-                    paragraph("Set Preload to Songs first.");
-                else if(key=="youtube_preload_mb")
-                    paragraph("Set Preload to Size first.");
-                else if(key.starts_with("apple_music_") && value("apple_music")!="1")
-                    paragraph("Turn on Apple Music in Sources.");
-                else if(key.starts_with("apple_music_") && upper(value("apple_music_player"))=="BROWSER")
-                    paragraph("Set Player to Automatic, Desktop app or App window.");
                 else if(key.starts_with("jellyfin_") && value("jellyfin")!="1")
                     paragraph(t==sources_tab?"Turn on Jellyfin first.":"Turn on Jellyfin in Sources.");
                 else if(key=="key_toggle" || key=="pad_toggle")
@@ -304,10 +267,6 @@ void NativePane::refresh(){
                         :"Only available when music plays through the game.");
                 else if(key=="world_share")
                     paragraph("Set the genre filter to Any taste first.");
-                else if(key=="spotify_boost")
-                    paragraph("The game could not get audio from the Spotify app.");
-                else if(key=="apple_music_boost")
-                    paragraph("The game could not get audio from the Apple Music app.");
             }
             int now=0,max=1,minimum=0,stride=1;
             auto kind=NativeRow::slider;
@@ -339,28 +298,12 @@ void NativePane::refresh(){
                     now=std::clamp(int(std::round(x*scale))-minimum,0,max);
                     if(!p && !unit(*f).empty())label+=" ("+unit(*f)+")";
                 }
-                if(cache_size(*f)){
-                    // Give ordinary caches useful pointer travel. Expand for
-                    // larger saved limits, never clip or rewrite an exact size.
-                    const auto& saved=menu.setting(*f);
-                    int previous=valid(*f,saved)?std::atoi(saved.c_str()):0;
-                    max=std::min(max,std::max(ordinary_cache_mib,((std::max(now,previous)+1023)/1024)*1024));
-                    stride=256;
-                    if(auto warning=cache_warning(*f,v); !warning.empty())help=warning+"\n\n"+help;
-                    if(enabled)paragraph("Select for presets or an exact size.");
-                }else if(f->key=="youtube_preload_mb"){
-                    // Never past the cache: the slider ends at the cache size.
-                    const int cache=std::atoi(menu.setting(*field("youtube_cache_mb")).c_str());
-                    max=std::clamp(std::min(cache,ordinary_cache_mib)-minimum,1,max);
-                    now=std::min(now,max);
-                    stride=50;
-                    if(enabled)paragraph("Current: "+display+" of "+std::to_string(cache)+" MiB cache"
-                        "\nSelect to enter an exact size.");
-                }else if(f->key=="jellyfin_cache_mb"){
-                    // As the YouTube cache: room up to 16 GiB, more for a larger saved size.
+                if(f->key=="jellyfin_cache_mb"){
+                    // Useful pointer travel: room up to 16 GiB, more for a larger saved size. Never clip
+                    // or rewrite an exact size.
                     const auto& saved=menu.setting(*f);
                     const int previous=valid(*f,saved)?std::atoi(saved.c_str())-minimum:0;
-                    max=std::min(max,std::max(ordinary_cache_mib-minimum,((std::max(now,previous)+1023)/1024)*1024));
+                    max=std::min(max,std::max(cache_slider_mib-minimum,((std::max(now,previous)+1023)/1024)*1024));
                     stride=256;
                     if(enabled)help+="\nSelect to enter an exact size.";
                 }else if(f->key=="jellyfin_max_bitrate"){
@@ -391,7 +334,7 @@ void NativePane::refresh(){
             rows.back().minimum=minimum;
             rows.back().step=stride;
         }
-        // Restore All belongs to the category, even when a library link is focused.
+        // Restore All belongs to the category, even when the Local Files entry is focused.
         if(modified)for(auto i=begin;i<rows.size();++i)rows[i].flags|=NativeRow::reset_all;
     }
     roots=unsigned(rows.size());
@@ -404,10 +347,9 @@ void NativePane::navigate(Page next,std::string focus){
     page=next;focus_id=std::move(focus);++edit_token;
 }
 void NativePane::back(){
-    if(page==Page::remove){files.cancel();links.cancel();navigate(Page::item,"item.remove");}
+    if(page==Page::remove){files.cancel();navigate(Page::item,"item.remove");}
     else if(page==Page::item){
-        auto& lib=youtube?links:files;
-        navigate(Page::library,"entry."+std::to_string(lib.index));
+        navigate(Page::library,"entry."+std::to_string(files.index));
     }else{
         auto id=return_id;
         cancel();navigate(Page::root,id);
@@ -448,60 +390,49 @@ void NativePane::restore(const Field* f,std::string from){
         (f?"Default restored.":"Defaults restored for this tab.");
 }
 void NativePane::load_library(){
-    auto& lib=youtube?links:files;
-    lib.cancel();
-    if(youtube && menu.act.links)lib.load(menu.act.links());
-    if(!youtube && menu.act.local_files)lib.load(menu.act.local_files());
-    status.clear();status_due=0;
+    files.cancel();
+    if(menu.act.local_files)files.load(menu.act.local_files());
 }
 // Bound the number of live native widgets. Overflow is navigable in both directions.
 static constexpr int library_window=128;
 void NativePane::context_rows(){
     if(page==Page::value){draft_rows();return;}
-    auto& lib=youtube?links:files;
-    const std::string title=youtube?"YouTube links":"Local files";
+    auto& lib=files;
+    const std::string title="Local files";
     if(page==Page::library){
-        if(youtube)action(title,"links.add","Add copied link","Copy a YouTube video or playlist link, then select this option to add it.\n\n"+youtube_access);
-        else action(title,"files.folder","Open music folder","Add songs to this folder, then refresh the list.");
-        action(title,"refresh","Refresh list",youtube?"Check for new or removed links.":"Check for new or removed songs.");
+        action(title,"files.folder","Open music folder","Add songs to this folder, then refresh the list.");
+        action(title,"refresh","Refresh list","Check for new or removed songs.");
         const int total=int(lib.items.size());
         const int start=lib.index/library_window*library_window;
-        if(!total)action(title,"empty",youtube?"No links yet":"No music found",youtube?"Copy a video or playlist link, then choose Add copied link.\n\n"+youtube_access:"Open the music folder to add songs, then refresh the list.",false);
-        if(start)action(title,"prev",youtube?"Previous links":"Previous songs","Go back to the previous part of the list.");
+        if(!total)action(title,"empty","No music found","Open the music folder to add songs, then refresh the list.",false);
+        if(start)action(title,"prev","Previous songs","Go back to the previous part of the list.");
         for(int i=start;i<std::min(total,start+library_window);++i){
             const auto& [key,name]=lib.items[i];
             action(title,"entry."+std::to_string(i),name.empty()?key:name,
-                std::to_string(i+1)+" / "+std::to_string(total)+"\n\n"+key+(youtube?"\n\nSelect to check the link or remove it.":"\n\nSelect to manage this song."));
+                std::to_string(i+1)+" / "+std::to_string(total)+"\n\n"+key+"\n\nSelect to manage this song.");
         }
-        if(start+library_window<total)action(title,"next",youtube?"More links":"More songs","Show the next part of the list.");
+        if(start+library_window<total)action(title,"next","More songs","Show the next part of the list.");
         return;
     }
     if(lib.items.empty())return;
     const auto& [key,name]=lib.items[lib.index];
-    auto info=name.empty() || name==key ? key : name+"\n"+key;
-    if(youtube && page!=Page::remove){
-        if(status=="Failed")info+="\n\nCould not play this link.\n\n"+youtube_access;
-        else if(status=="No free slot")info+="\n\nSource limit reached. Remove an unused source and restart the game.";
-        else if(!status.empty())info+=status=="Ready"?"\n\nReady to play.":"\n\nChecking link...";
-    }
+    const auto info=name.empty() || name==key ? key : name+"\n"+key;
     if(page==Page::remove){
-        const std::string warning=info+(youtube?"\n\nRemove this link? Music already saved on disk will stay there.":"\n\nMove this song to removed-music? To restore it, move it back to the music folder.");
+        const std::string warning=info+"\n\nMove this song to removed-music? To restore it, move it back to the music folder.";
         action("Confirm removal","no","Cancel",warning);
-        action("Confirm removal","yes",youtube?"Remove link":"Move song",warning);
+        action("Confirm removal","yes","Move song",warning);
     }else{
         action(title,"list","Return to list",info);
-        if(youtube)action(title,"links.retry","Retry link",info,status=="Failed");
-        action(title,"item.remove",youtube?"Remove link...":"Remove song...",info);
+        action(title,"item.remove","Remove song...",info);
     }
 }
 void NativePane::library_event(const std::string& id){
-    auto& lib=youtube?links:files;
+    auto& lib=files;
     auto& a=menu.act;
     if(id=="list" || id=="no"){back();return;}
     if(id=="files.folder" && a.folder)menu.message=a.folder();
-    if(id=="refresh" || id=="links.add"){
-        if(id=="links.add" && a.add)menu.message=a.add();
-        else menu.message="List refreshed.";
+    if(id=="refresh"){
+        menu.message="List refreshed.";
         load_library();
         navigate(Page::library,id);
     }
@@ -511,21 +442,18 @@ void NativePane::library_event(const std::string& id){
     }
     if(id.starts_with("entry.")){
         lib.index=std::stoi(id.substr(6)); // IDs are generated above, never filenames.
-        status.clear();status_due=0;
         navigate(Page::item,"list");
     }
     if(lib.items.empty())return;
     auto key=lib.items[lib.index].first;
-    if(id=="links.retry" && a.retry){menu.message=a.retry(key);status_due=0;}
     if(id=="item.remove"){
-        if(!youtube && a.prepare_local_move)lib.move=a.prepare_local_move(key);
-        if(youtube || lib.move)navigate(Page::remove,"no");
+        if(a.prepare_local_move)lib.move=a.prepare_local_move(key);
+        if(lib.move)navigate(Page::remove,"no");
         else menu.message="This song is no longer available. Refresh the list.";
     }
     if(page==Page::remove && id=="yes"){
         auto move=std::move(lib.move);
-        if(youtube && a.remove)menu.message=a.remove(key);
-        else if(!youtube && move){
+        if(move){
             menu.message=move();
             if(menu.message.empty())menu.message="Moved to removed-music.";
         }
@@ -538,7 +466,6 @@ void NativePane::select_edit(const Field& f){
     menu.flush_slider();
     cancel();return_id=f.key;
     menu.start_edit(f,4);
-    if(cache_size(f))menu.go(5);
     menu.capture=false; // no input is consumed until Change is selected
     navigate(Page::value,shortcut(f)?"record":"save");
 }
@@ -583,21 +510,14 @@ void NativePane::draft_rows(){
     const std::string title=f->label;
     if(f->kind=="text"){
         // A controller can't type: pick characters one at a time, as the number fields do.
-        const bool name=f->key=="station_name";
-        std::string detail;
-        if(name){
-            detail="Type a new name, paste one, or pick characters with Character and Insert character.\n\nEnter: Save\nEsc: Cancel\nBackspace: Delete a character\n\nNew name: "+
-                typed(*f,menu.draft)+"\nCurrent: "+menu.original+"\nDefault: "+f->def;
-        }else{
-            detail="Type it, paste it, or pick characters with Character and Insert character.\n\nEnter: Save\nEsc: Cancel\nBackspace: Delete a character\n\nNew: "+
-                typed(*f,menu.draft)+"\nCurrent: "+typed(*f,menu.original)+"\nDefault: "+typed(*f,f->def);
-            if(f->restart)detail+="\n\nRestart the game for this change to take effect.";
-        }
-        action(title,"save",name && menu.draft.empty()?"Enter a name":"Save: "+typed(*f,menu.draft),detail);
+        std::string detail="Type it, paste it, or pick characters with Character and Insert character.\n\nEnter: Save\nEsc: Cancel\nBackspace: Delete a character\n\nNew: "+
+            typed(*f,menu.draft)+"\nCurrent: "+typed(*f,menu.original)+"\nDefault: "+typed(*f,f->def);
+        if(f->restart)detail+="\n\nRestart the game for this change to take effect.";
+        action(title,"save","Save: "+typed(*f,menu.draft),detail);
         add(current_tab,title,"picker","Character: "+picker_label(picker),detail,
             NativeRow::choice,picker,backspace_key,true);
         action(title,"append","Insert character",detail);
-        action(title,"paste",name?"Paste name":"Paste",detail);
+        action(title,"paste","Paste",detail);
         action(title,"clear","Clear",detail);
         action(title,"cancel","Cancel",detail);
         mark_input();
@@ -606,14 +526,8 @@ void NativePane::draft_rows(){
     auto detail="Type a number or use the controls below.\n\nRange: "+number(f->low)+" to "+
         number(f->high)+unit(*f)+"\nNew value: "+(menu.draft.empty()?std::string("Not set"):menu.draft+unit(*f))+
         "\nDefault: "+menu.display(*f,f->def)+"\n\nEnter: Save\nEsc: Cancel";
-    if(auto warning=cache_warning(*f,menu.draft); !warning.empty())detail=warning+"\n\n"+detail;
     action(title,"save",menu.draft.empty()?"Enter a number":"Save: "+menu.display(*f,menu.draft),detail);
     action(title,"cancel","Cancel",detail);
-    if(cache_size(*f)){
-        const int preset=cache_preset(menu.draft);
-        add(current_tab,title,"preset",std::string("Preset: ")+cache_labels[preset],
-            detail,NativeRow::choice,preset,int(std::size(cache_values)),true);
-    }
     if(numeric(*f)){
         add(current_tab,title,"fine","Fine adjustment",detail+"\n\nStep: "+number(increment(*f,fine))+unit(*f),NativeRow::toggle,fine,1,true);
         action(title,"less","Decrease",detail);
@@ -640,10 +554,6 @@ void NativePane::draft_event(const std::string& id,int value){
     }
     if(id=="cancel"){back();return;}
     if(id=="default"){restore(f,f->key);return;}
-    if(id=="preset" && cache_size(*f)){
-        menu.draft=value<int(std::size(cache_values))?cache_values[value]:menu.original;
-        menu.replace_input=true;
-    }
     if(id=="picker"){picker=value;menu.capture=false;}
     if(id=="append"){
         menu.capture=false;
@@ -704,9 +614,9 @@ bool NativePane::apply(unsigned ix,int value,uint32_t token){
 
     if(page==Page::value)draft_event(id,value);
     else if(page!=Page::root)library_event(id);
-    else if(id=="files.open" || id=="links.open"){
-        cancel();return_id=id;youtube=id=="links.open";
-        load_library();navigate(Page::library,youtube?"links.add":"files.folder");
+    else if(id=="files.open"){
+        cancel();return_id=id;
+        load_library();navigate(Page::library,"files.folder");
     }else if(f && menu.loaded && menu.show_field(*f,f->tier)){
         if(row.kind==NativeRow::action)select_edit(*f);
         else {
@@ -757,11 +667,6 @@ bool NativePane::update(uint64_t now){
     if(page==Page::root && current_tab==sources_tab && now>=jellyfin_due){
         jellyfin_due=now+std::min<uint64_t>(1000,UINT64_MAX-now);
         if(menu.jellyfin_state()!=jellyfin_seen)changed=true;
-    }
-    if(page==Page::item && youtube && now>=status_due){
-        status_due=now+750;
-        auto next=links.items.empty() || !menu.act.link_status?"":menu.act.link_status(links.items[links.index].first);
-        if(status!=next){status=next;changed=true;}
     }
     if(changed)refresh();
     return changed;

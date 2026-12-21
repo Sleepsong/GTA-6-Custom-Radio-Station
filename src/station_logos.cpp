@@ -1,5 +1,6 @@
-// logo_off.cpp  --  the off picture as Custom's logo on the wheel (see logo_off.hpp).
-#include "logo_off.hpp"
+// station_logos.cpp  --  each station's logo on the wheel through VISE's pictures (see station_logos.hpp).
+#include "station_logos.hpp"
+#include "wheel_inject.hpp"
 
 #include <vise.h>
 #include <windows.h>
@@ -34,23 +35,22 @@ using GetGameUi = int (VISE_CALL*)(void* out_api, uint32_t api_size);
 
 LogFn g_log = nullptr;
 bool g_started = false;
-// The pictures VISE shows on Custom's logo slot (issue #101: no DirectStorage hook where VISE can do this).
+// The pictures VISE shows on the wheel (issue #101: no DirectStorage hook where VISE can do this).
 struct Picture {
     std::wstring source;     // the user's file; empty: the CUSTOM artwork inside this plugin
     std::wstring file;       // its square copy in VISE's scripts folder
-    const char* name = "";
+    std::string name;        // VISE's name for it
+    uint64_t asset = 0;      // the texture it answers for on the wheel
+    int slot = -1;           // the station it is the logo of (-1: the default logo)
     uint64_t key = 0;        // loaded into VISE (0 = not yet)
+    uint64_t bound = 0;      // the picture bound to `asset` now (0 = none)
     bool failed = false;     // can't be used; not tried again
 };
-Picture g_on;                // Custom's logo
-Picture g_off;               // the off logo (optional: no source file)
-bool g_has_off = false;
+std::vector<Picture> g_pics;   // [0] the default logo, then one per station with an icon
 GameUi g_ui{};
 bool g_ui_ok = false;
 bool g_ui_off = false;       // this VISE has no pictures: the plugin's own logo hook takes over
 double g_timer = 0, g_ui_wait = 0;
-uint64_t g_bound = 0;        // the picture on Custom's logo now (0 = the game's own)
-int g_release_tries = 0;
 
 #define LOG(...) do { if (g_log) g_log(__VA_ARGS__); } while (0)
 
@@ -158,13 +158,26 @@ std::string square_jpeg(const std::wstring& file, int px, float quality)
     return out;
 }
 
+// A station's own picture can't be shown: its wheel record goes back to the default logo.
+void give_up(Picture& p)
+{
+    p.failed = true;
+    if (p.slot >= 0) wheel_set_logo(p.slot, 0);
+}
+
+void all_off()
+{
+    g_ui_off = true;
+    for (Picture& p : g_pics) give_up(p);
+}
+
 bool get_ui()
 {
     HMODULE core = GetModuleHandleW(L"vise_core.dll");
     const auto get = core ? reinterpret_cast<GetGameUi>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
     if (!get) {
         LOG("logo: this VISE has no game UI pictures");
-        g_ui_off = true;
+        all_off();
         return false;
     }
     GameUi ui{};
@@ -172,7 +185,7 @@ bool get_ui()
     if (ui.version != 1 || ui.size < offsetof(GameUi, picture_bind) + sizeof ui.picture_bind || !ui.ctx ||
         !ui.picture_load || !ui.picture_release || !ui.picture_bind) {
         LOG("logo: this VISE can't show pictures on the wheel (VISE 0.4 or later can)");
-        g_ui_off = true;
+        all_off();
         return false;
     }
     g_ui = ui;
@@ -220,54 +233,48 @@ bool load(Picture& p)
             }
         if (!written) {
             DeleteFileW(p.file.c_str());
-            LOG(jpeg.empty() ? "logo: couldn't read %s" : "logo: couldn't put %s into VISE's scripts folder", p.name);
-            p.failed = true;
+            LOG(jpeg.empty() ? "logo: couldn't read the picture for %s" : "logo: couldn't put %s into VISE's scripts folder",
+                p.name.c_str());
+            give_up(p);
             return false;
         }
     }
-    const vise_status_t st = g_ui.picture_load(g_ui.ctx, utf8(p.file).c_str(), p.name, &p.key);
+    const vise_status_t st = g_ui.picture_load(g_ui.ctx, utf8(p.file).c_str(), p.name.c_str(), &p.key);
     if (st == VISE_OK && p.key) return true;
     p.key = 0;
     if (st != VISE_ERR_UNAVAILABLE) {   // UNAVAILABLE: not this moment, again next time
-        LOG("logo: VISE didn't take %s (status %d%s)", p.name, (int)st,
+        LOG("logo: VISE didn't take %s (status %d%s)", p.name.c_str(), (int)st,
             st == VISE_ERR_OUT_OF_MEMORY ? ": its pictures are all in use" : "");
-        p.failed = true;
+        give_up(p);
         DeleteFileW(p.file.c_str());
     }
     return false;
 }
 
-// Puts the right picture on Custom's logo: the off logo while Custom isn't playing, else Custom's logo.
-void show(bool off)
+// Binds a loaded picture to its texture on the wheel.
+void show(Picture& p)
 {
-    uint64_t want = 0;
-    if (off && g_has_off && load(g_off)) want = g_off.key;
-    else if (load(g_on)) want = g_on.key;
-    if (g_on.failed) {   // Custom's logo can't come from VISE: the plugin's own hook takes over
-        if (g_bound && g_ui.picture_bind(g_ui.ctx, kCustomLogoAsset, 0) == VISE_OK) g_bound = 0;
-        g_ui_off = true;
-        return;
-    }
-    if (!want || want == g_bound) return;
-    const vise_status_t st = g_ui.picture_bind(g_ui.ctx, kCustomLogoAsset, want);
+    if (p.failed || !load(p) || p.bound == p.key) return;
+    const vise_status_t st = g_ui.picture_bind(g_ui.ctx, p.asset, p.key);
     if (st == VISE_ERR_UNAVAILABLE) return;
     if (st != VISE_OK) {
-        LOG("logo: VISE couldn't put the logo on the wheel (status %d)", (int)st);
-        g_on.failed = true;
-        g_ui_off = true;
+        LOG("logo: VISE couldn't put %s on the wheel (status %d)", p.name.c_str(), (int)st);
+        give_up(p);
+        if (p.slot < 0) g_ui_off = true;   // the default logo: the plugin's own hook takes over
         return;
     }
-    if (!g_bound) LOG("logo: Custom's logo comes from VISE's pictures");
-    g_bound = want;
+    if (p.slot < 0) LOG("logo: the default logo comes from VISE's pictures");
+    else LOG("logo: station %d's logo comes from VISE's pictures", p.slot + 1);
+    p.bound = p.key;
 }
 
 } // namespace
-std::wstring logo_off_file(const std::wstring& logo)
+
+uint64_t station_logo_asset(int slot)
 {
-    const size_t dot = logo.find_last_of(L'.'), slash = logo.find_last_of(L"\\/");
-    const std::wstring off =
-        (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash) ? logo.substr(0, dot) : logo) + L"-off.png";
-    return GetFileAttributesW(off.c_str()) != INVALID_FILE_ATTRIBUTES ? off : std::wstring{};
+    char name[32];
+    snprintf(name, sizeof name, "gta6cr/station_%d", slot + 1);
+    return ui_texture_key(name);
 }
 
 std::wstring vise_scripts_folder()
@@ -280,7 +287,7 @@ std::wstring vise_scripts_folder()
     return scripts_folder(file.substr(0, file.find_last_of(L"\\/")));
 }
 
-bool logo_pictures_start(LogFn log, const std::wstring& logo, const std::wstring& off)
+bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons)
 {
     g_log = log;
     HMODULE core = GetModuleHandleW(L"vise_core.dll");
@@ -290,28 +297,34 @@ bool logo_pictures_start(LogFn log, const std::wstring& logo, const std::wstring
     std::wstring root(path);
     root = root.substr(0, root.find_last_of(L"\\/"));
     const std::wstring dir = scripts_folder(root) + L"\\gta6-custom-radio-logo\\";
-    g_on = {};
-    g_on.source = logo;
-    g_on.file = dir + L"logo.jpg";
-    g_on.name = "gta6cr_logo";
-    g_off = {};
-    g_off.source = off;
-    g_off.file = dir + L"logo-off.jpg";
-    g_off.name = "gta6cr_logo_off";
-    g_has_off = !off.empty();
+    g_pics.clear();
+    Picture def;
+    def.source = default_logo;
+    def.file = dir + L"logo.jpg";
+    def.name = "gta6cr_logo";
+    def.asset = kCustomLogoAsset;
+    g_pics.push_back(def);
+    for (size_t i = 0; i < icons.size() && i < (size_t)kMaxCustomSlots; ++i) {
+        if (icons[i].empty()) continue;
+        Picture p;
+        p.source = icons[i];
+        p.file = dir + L"station-" + std::to_wstring(i + 1) + L".jpg";
+        p.name = "gta6cr_station_" + std::to_string(i + 1);
+        p.asset = station_logo_asset((int)i);
+        p.slot = (int)i;
+        g_pics.push_back(p);
+        wheel_set_logo((int)i, p.asset);   // blank until VISE has the picture; the default logo if it can't
+    }
     // Made again from the user's pictures, which may have changed.
-    DeleteFileW(g_on.file.c_str());
-    DeleteFileW(g_off.file.c_str());
+    for (const Picture& p : g_pics) DeleteFileW(p.file.c_str());
     g_ui_ok = g_ui_off = false;
-    g_bound = 0;
-    g_release_tries = 0;
     g_started = true;
     return true;
 }
 
-bool logo_pictures_failed() { return g_started && g_ui_off; }
+bool station_logos_failed() { return g_started && g_ui_off; }
 
-void logo_off_tick(double dt, bool off)
+void station_logos_tick(double dt)
 {
     if (!g_started || g_ui_off) return;
     g_timer -= dt;
@@ -323,22 +336,21 @@ void logo_off_tick(double dt, bool off)
         g_ui_wait = 2.0;
         if (!get_ui()) return;
     }
-    show(off);
+    for (Picture& p : g_pics) show(p);
 }
 
-void logo_off_stop()
+void station_logos_stop()
 {
     if (!g_started) return;
     g_started = false;
     if (!g_ui_ok) return;
-    if (g_bound && g_ui.picture_bind(g_ui.ctx, kCustomLogoAsset, 0) == VISE_OK) g_bound = 0;
-    for (Picture* p : {&g_on, &g_off}) {
-        g_release_tries = 0;
-        while (p->key && !g_bound && g_release_tries++ < 4) {
-            if (g_ui.picture_release(g_ui.ctx, p->key) != VISE_ERR_UNAVAILABLE) p->key = 0;
+    for (Picture& p : g_pics) {
+        if (p.bound && g_ui.picture_bind(g_ui.ctx, p.asset, 0) == VISE_OK) p.bound = 0;
+        for (int tries = 0; p.key && !p.bound && tries < 4; ++tries) {
+            if (g_ui.picture_release(g_ui.ctx, p.key) != VISE_ERR_UNAVAILABLE) p.key = 0;
             else Sleep(50);
         }
-        if (!p->key) DeleteFileW(p->file.c_str());
+        if (!p.key) DeleteFileW(p.file.c_str());
     }
 }
 

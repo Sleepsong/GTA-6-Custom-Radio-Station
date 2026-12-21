@@ -4,7 +4,7 @@
 //   1. its ReplayGain tag (album or track, see level_mode), when the file has one;
 //   2. otherwise its measured loudness (loudness.hpp), kept in loudness.txt in the data folder.
 // Songs without either are measured on a low-priority background thread: the playing song first, then
-// the rest of the music folder and the downloaded YouTube songs. Spotify levels itself (spotify_capture).
+// the rest of the music folder. Jellyfin songs are measured as the files they are downloaded into.
 #pragma once
 
 #include <atomic>
@@ -32,16 +32,12 @@ void level_stop();
 void level_configure(const LevelConfig& cfg);
 LevelConfig level_track_config();
 
-// Key of a song: "f:<path>" for a file, "yt:<id>" for a YouTube song.
+// Key of a song: "f:<path>" for its file.
 std::string level_key_file(const std::wstring& path);
-std::string level_key_youtube(const std::string& id);
 
 // The gain for a song in dB, and a few words on where it comes from (for the log). False when it isn't
-// known yet: the song is then measured before any other (call again later). tags may be null (YouTube).
+// known yet: the song is then measured before any other (call again later). tags may be null.
 bool level_gain(const LevelConfig& cfg, const std::string& key, const TrackTags* tags, float* db, std::string* why);
-
-// YouTube songs known to the player: the downloaded ones are measured in the background.
-void level_note_youtube(const std::vector<std::string>& ids);
 
 // Provided by radio_engine.cpp (it has the decoders): decodes a song and measures it. False if it can't
 // be read (or stop became true).

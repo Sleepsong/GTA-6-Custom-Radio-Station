@@ -155,7 +155,7 @@ try {
     if (Get-ChildItem -LiteralPath $package -Recurse -Filter 'radio-menu-window.exe') { throw 'Obsolete window helper in ZIP' }
     Copy-ModFiles $package $target
     $files = @('LICENSE-NativeUI.txt','LICENSE-MinHook.txt','SOURCE.txt','README.txt')
-    foreach ($f in $files + @('radio.ini','youtube.txt','custom-index.lsix','dj-index.lsix','..\gta6-custom-radio.asi')) {
+    foreach ($f in $files + @('radio.ini','custom-index.lsix','dj-index.lsix','..\gta6-custom-radio.asi')) {
         if (!(Get-Item -LiteralPath (Join-Path $data $f)).Length) { throw "Missing or empty: $f" }
     }
     foreach ($license in @('LICENSE-NativeUI.txt','LICENSE-MinHook.txt')) {
@@ -398,15 +398,7 @@ try {
         $folder = Join-Path $cleanDir "plugins\$DATA_NAME"
         Assert-Fallback $folder
         Assert-Theme $folder
-        $worker = Join-Path $folder 'Soloist.Native.exe'
-        if ($runnerExe -eq 'vodka.exe') {
-            $shipped = Join-Path $package "plugins\$DATA_NAME\Soloist.Native.exe"
-            if ((Get-FileHash -LiteralPath $worker).Hash -ne (Get-FileHash -LiteralPath $shipped).Hash) {
-                throw 'Soloist worker missing or changed on Vodka install'
-            }
-        } elseif (Test-Path -LiteralPath $worker) {
-            throw 'Soloist worker installed on an unsupported runner'
-        }
+        if (Test-Path -LiteralPath (Join-Path $folder 'Soloist.Native.exe')) { throw 'Soloist worker installed (this build has none)' }
         foreach ($item in 'radio.ini','fonts\Barlow-SemiBold.ttf','fonts\BarlowCondensed-Bold.ttf','..\gta6-custom-radio.asi') {
             if (!(Get-Item -LiteralPath (Join-Path $folder $item)).Length) { throw "Incomplete clean install: $case $item" }
         }

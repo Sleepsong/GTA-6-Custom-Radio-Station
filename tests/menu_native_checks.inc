@@ -6,9 +6,8 @@ static int check_native_radio(){
     using namespace fm::menu;
     using List=std::vector<std::pair<std::string,std::string>>;
     List music{{"a/song.mp3","song.mp3"},{"b/song.mp3","song.mp3"}};
-    List links{{"https://youtu.be/12345678901","First"},{"https://youtu.be/12345678902","Second"}};
-    int saves=0,folders=0,adds=0,retries=0,moves=0,removes=0;
-    std::map<std::string,std::string> data{{"volume","78"},{"station_name","Existing"},{"shuffle","0"}};
+    int saves=0,folders=0,moves=0;
+    std::map<std::string,std::string> data{{"volume","78"},{"jellyfin_library_source","Existing"},{"shuffle","0"}};
     Actions a;
     a.load=[&](auto& out){out=data;return true;};
     a.save=[&](const Field& f,const std::string& old,const std::string& v)->std::string{
@@ -34,11 +33,6 @@ static int check_native_radio(){
         return [&,key]{++moves;target=key;music.pop_back();return std::string{};};
     };
     a.folder=[&]{++folders;return "Opened";};
-    a.links=[&]{return links;};
-    a.add=[&]{++adds;return "Added";};
-    a.remove=[&](auto url){++removes;target=url;links.pop_back();return "Removed";};
-    a.link_status=[](auto){return "Failed";};
-    a.retry=[&](auto){++retries;return "Retrying";};
     a.paste=[](){return "paste";};
     a.pad_label=[](const std::string& key,int xbox){
         return xbox<0?pad_name(parse_pad(key)):pad_name(parse_pad(key),xbox==1);
@@ -94,7 +88,8 @@ static int check_native_radio(){
     REQUIRE(first_sections.front()=="VOLUME" && first_sections[4]=="PRESET" && row("controls_preset").tab=="CONTROLS");
     REQUIRE(row("volume").enabled && row("shuffle").enabled);
     REQUIRE(row("volume").kind==NativeRow::slider && row("world_genre").kind==NativeRow::choice);
-    REQUIRE(row("files.open").kind==NativeRow::action && row("station_name").kind==NativeRow::action);
+    REQUIRE(row("files.open").kind==NativeRow::action && row("jellyfin_library_source").kind==NativeRow::action);
+    REQUIRE(ix("links.open")==n.items().size());   // no YouTube Links: Local Files is the only library
     auto command=[&](unsigned event,std::string id){
         auto i=ix(id);
         return i<n.items().size() && n.command(event,i,n.items()[i].token) && fm::pause_row::publish(n);
@@ -114,14 +109,14 @@ static int check_native_radio(){
         REQUIRE(help.find("Saves automatically.")==std::string::npos);
     }
     REQUIRE(!field("pad_scrub_hold") && ix("pad_scrub_hold")==n.items().size());
-    REQUIRE(expected==92 && hidden==34);
+    REQUIRE(expected==67 && hidden==32);
     REQUIRE(row("volume").label=="Custom Radio (%)" && row("game_radio_volume").label=="Built-in stations (%)");
     REQUIRE(row("volume").help.find("100%")!=std::string::npos);
     REQUIRE(row("key_pause").label=="Play / pause: Pause");
-    REQUIRE(row("key_next_source").label=="Next source: Page Down");
+    REQUIRE(row("key_next_source").label=="Next station: Page Down");
     REQUIRE(row("key_prev_source").help.ends_with("Default: Page Up"));
     REQUIRE(row("now_playing").help.find("\nEvery song:")!=std::string::npos);
-    REQUIRE(row("spotify_player").help.find("\nWeb player:")!=std::string::npos);
+    REQUIRE(row("level_mode").help.find("\nPer album:")!=std::string::npos);
     REQUIRE(row("world_genre").help.find("\nOff:")!=std::string::npos);
     std::cout<<"PASS menu copy: 81 settings; separate defaults, controls, options and tips.\n";
     REQUIRE(row("volume").current==78 && row("volume").help.find("90%")!=std::string::npos);
@@ -138,10 +133,10 @@ static int check_native_radio(){
     data["shuffle"]="1";
     const auto before_conflict=saves;
     REQUIRE(command(9,"volume") && saves==before_conflict && data["volume"]=="67");
-    REQUIRE(row("volume").current==67 && data["station_name"]=="Existing");
+    REQUIRE(row("volume").current==67 && data["jellyfin_library_source"]=="Existing");
     data["shuffle"]="0";
     REQUIRE(command(9,"volume") && data["shuffle"]=="1" && data["volume"]=="90");
-    REQUIRE(data["station_name"]=="Existing");
+    REQUIRE(data["jellyfin_library_source"]=="Existing");
     REQUIRE(ix("yes")==n.items().size() && ix("no")==n.items().size());
     const int before_reset=saves;
     REQUIRE(change("volume",33) && command(8,"volume") && row("volume").current==90);
@@ -168,21 +163,18 @@ static int check_native_radio(){
     REQUIRE(change("entry.1") && change("item.remove") && !n.apply(ix("yes"),1,stale.token) && !moves);
     REQUIRE(change("yes") && moves==1 && target=="b/song.mp3");
     REQUIRE(!change("yes") && change("refresh") && command(7,"refresh"));
-    REQUIRE(row("links.open").help.find("public or unlisted")!=std::string::npos);
-    REQUIRE(change("links.open"));
-    REQUIRE(row("links.add").help.find("Private links")!=std::string::npos);
-    REQUIRE(change("links.add") && adds==1 && change("entry.0"));
-    n.update(UINT64_MAX);
-    REQUIRE(change("links.retry") && retries==1);
-    REQUIRE(change("item.remove"));n.tab(3);n.tab(1);REQUIRE(!change("yes") && !removes);
-    REQUIRE(change("links.open") && change("entry.1") && change("item.remove") && change("yes"));
-    REQUIRE(removes==1 && target=="https://youtu.be/12345678902");
-    for(int i=0;i<300;i++)links.emplace_back(std::to_string(i),"Track "+std::to_string(i));
-    REQUIRE(change("refresh") && change("next") && change("next") && change("entry.300"));
-    REQUIRE(command(7,"list") && change("prev") && change("prev") && removes==1);
-    links.resize(1);
-    n.tab(3);
-    REQUIRE(change("station_name") && n.typing() && n.input("Draft"));
+    // A confirmation left open by switching tabs never moves the song.
+    REQUIRE(change("files.open") && change("entry.0") && change("item.remove"));n.tab(3);n.tab(1);
+    REQUIRE(!change("yes") && moves==1 && music.size()==1);
+    // Long lists come in windows of 128 songs, both ways.
+    for(int i=0;i<300;i++)music.emplace_back("c/"+std::to_string(i)+".mp3","Track "+std::to_string(i));
+    REQUIRE(change("files.open") && change("next") && change("next") && change("entry.300"));
+    REQUIRE(row("list").help.find("c/299.mp3")!=std::string::npos);
+    REQUIRE(command(7,"list") && change("prev") && change("prev") && moves==1);
+    music.resize(1);
+    REQUIRE(command(7,"refresh"));
+    // Text entry, on the Jellyfin libraries row: typed, pasted or picked a character at a time.
+    REQUIRE(change("jellyfin_library_source") && n.typing() && n.input("Draft"));
     REQUIRE(row("cancel").enabled && row("save").enabled);
     REQUIRE(row("save").label=="Save: Draft");
     // A controller types the name with the character picker (24 = 'X').
@@ -208,25 +200,26 @@ static int check_native_radio(){
         REQUIRE(n.input(narrow(L"Q F B \u0416")));
         sample(501,VK_BACK);sample(510);
         REQUIRE(n.typing() && row("save").label=="Save: DrQ F B ");
-        REQUIRE(data["station_name"]=="Existing");
+        REQUIRE(data["jellyfin_library_source"]=="Existing");
         sample(530,VK_ESCAPE);
-        REQUIRE(!n.typing() && data["station_name"]=="Existing");
-        REQUIRE(change("station_name") && n.input("Cancel on pad"));
+        REQUIRE(!n.typing() && data["jellyfin_library_source"]=="Existing");
+        REQUIRE(change("jellyfin_library_source") && n.input("Cancel on pad"));
         sample(705);
         const auto old_pad=g_pad_now,old_prev=g_pad_prev;
         g_pad_prev=0;g_pad_now=XINPUT_GAMEPAD_B;
         sample(733);
         g_pad_now=old_pad;g_pad_prev=old_prev;
-        REQUIRE(!n.typing() && data["station_name"]=="Existing");
-        REQUIRE(change("station_name") && n.input("New FM"));
+        REQUIRE(!n.typing() && data["jellyfin_library_source"]=="Existing");
+        REQUIRE(change("jellyfin_library_source") && n.input("New FM"));
         sample(800);sample(820,VK_RETURN);
-        REQUIRE(!n.typing() && data["station_name"]=="New FM");
-        REQUIRE(change("station_name") && n.input("Existing") && change("save"));
-        REQUIRE(change("station_name") && n.input("Draft"));
+        REQUIRE(!n.typing() && data["jellyfin_library_source"]=="New FM");
+        REQUIRE(change("jellyfin_library_source") && n.input("Existing") && change("save"));
+        REQUIRE(change("jellyfin_library_source") && n.input("Draft"));
     }
-    REQUIRE(change("cancel") && data["station_name"]=="Existing");
-    REQUIRE(change("station_name") && change("paste") && change("save") && data["station_name"]=="paste");
-    REQUIRE(change("station_name") && n.input("Studio FM") && change("save") && data["station_name"]=="Studio FM");
+    REQUIRE(change("cancel") && data["jellyfin_library_source"]=="Existing");
+    REQUIRE(change("jellyfin_library_source") && change("paste") && change("save") && data["jellyfin_library_source"]=="paste");
+    REQUIRE(change("jellyfin_library_source") && n.input("Studio FM") && change("save") &&
+            data["jellyfin_library_source"]=="Studio FM" && row("jellyfin_library_source").label=="Libraries: Studio FM");
     n.tab(4);
     REQUIRE(ix("key_menu")==n.items().size() && ix("pad_menu")==n.items().size());
     for(auto id:{"pad_wheel_vol_up","pad_wheel_vol_down","pad_wheel_source","volume_step",
@@ -249,9 +242,9 @@ static int check_native_radio(){
             REQUIRE(item.kind==NativeRow::slider && (item.flags & NativeRow::exact));
     }
     REQUIRE(controls==std::vector<std::string>({"PRESET","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
-    REQUIRE(advanced==std::vector<std::string>({"AUDIO","PLAYBACK","YOUTUBE","SPOTIFY","SPOTIFAST / SOLOIST","APPLE MUSIC","TIDAL","JELLYFIN","CONTROLLER - ANYTIME"}));
-    if(n.items().size()!=94)std::fprintf(stderr,"native rows: %zu\n",n.items().size());
-    REQUIRE(n.items().size()==94);
+    REQUIRE(advanced==std::vector<std::string>({"AUDIO","PLAYBACK","JELLYFIN","CONTROLLER - ANYTIME"}));
+    if(n.items().size()!=68)std::fprintf(stderr,"native rows: %zu\n",n.items().size());
+    REQUIRE(n.items().size()==68);
     REQUIRE(change("key_vol_down") && change("record") && n.input("[",false,true) && change("save"));
     REQUIRE(change("key_vol_up") && change("record") && n.input("]",false,true) && change("save"));
     REQUIRE(command(8,"key_vol_up") && data["key_vol_up"]=="=" && data["key_vol_down"]=="[");
@@ -328,7 +321,7 @@ static int check_native_radio(){
     // Hold times move in half seconds on the slider; Select allows any tenth.
     REQUIRE(row("pause_hold_seconds").minimum==0 && row("pause_hold_seconds").maximum==100 &&
             row("pause_hold_seconds").step==5 && row("pause_hold_seconds").current==20);
-    REQUIRE(row("source_hold_seconds").current==40 && row("source_hold_seconds").label=="Source hold (seconds)");
+    REQUIRE(row("source_hold_seconds").current==40 && row("source_hold_seconds").label=="Station hold (seconds)");
     REQUIRE(change("pause_hold_seconds",15) && n.update(UINT64_MAX) && data["pause_hold_seconds"]=="1.5");
     REQUIRE(change("source_hold_seconds",0) && n.update(UINT64_MAX) && data["source_hold_seconds"]=="0");
     REQUIRE(command(8,"pause_hold_seconds") && data["pause_hold_seconds"]=="2");
@@ -360,53 +353,28 @@ static int check_native_radio(){
     REQUIRE(n.typing() && change("cancel") && data["now_playing_seconds"]=="10");
     REQUIRE(change("now_playing_seconds",0) && n.update(UINT64_MAX) && data["now_playing_seconds"]=="0.5");
     REQUIRE(change("now_playing_seconds",3800) && n.update(UINT64_MAX) && data["now_playing_seconds"]=="4.3");
-    REQUIRE(row("youtube_cache_mb").step==256 && row("youtube_cache_mb").maximum==16384);
-    REQUIRE(change("youtube_cache_mb",4096) && !n.typing() && n.update(UINT64_MAX));
-    REQUIRE(data["youtube_cache_mb"]=="4096");
-    REQUIRE(command(6,"youtube_cache_mb") && change("preset",1) && change("save"));
-    REQUIRE(data["youtube_cache_mb"]=="1024");
-    // The last preset is ordinary. A larger exact value warns before the write,
-    // without shrinking the accepted range or turning a cancelled edit into a save.
-    auto warned=[&](const char* id){return row(id).help.find("Warning:")!=std::string::npos;};
-    REQUIRE(command(6,"youtube_cache_mb") && n.input("16384") && !warned("save"));
-    REQUIRE(change("cancel") && command(6,"youtube_cache_mb") && n.input("16385") && warned("save"));
-    REQUIRE(data["youtube_cache_mb"]=="1024" && change("cancel") && !warned("youtube_cache_mb"));
-    REQUIRE(command(6,"youtube_cache_mb") && n.input("1000000") && warned("save"));
-    REQUIRE(change("save") && data["youtube_cache_mb"]=="1000000" && warned("youtube_cache_mb"));
-    REQUIRE(row("youtube_cache_mb").maximum==1000000 && !valid(*field("youtube_cache_mb"),"1000001"));
-    REQUIRE(change("youtube_cache_mb",16384) && !warned("youtube_cache_mb") && n.update(UINT64_MAX));
-    REQUIRE(command(6,"youtube_cache_mb") && n.typing() && n.input("2359"));
-    REQUIRE(change("save") && data["youtube_cache_mb"]=="2359");
-    // Preload rows follow their mode, and the size slider ends at the cache size.
-    REQUIRE(row("youtube_preload").label=="Preload: Off" && !row("youtube_preload_mb").enabled);
-    REQUIRE(row("youtube_preload_mb").help.find("Set Preload to Size first.")!=std::string::npos);
-    REQUIRE(change("youtube_preload",2) && data["youtube_preload"]=="size");
-    REQUIRE(row("youtube_preload_mb").enabled && !row("youtube_preload_songs").enabled);
-    REQUIRE(row("youtube_preload_mb").maximum==2359-50 && row("youtube_preload_mb").step==50);
-    REQUIRE(change("youtube_preload",1) && row("youtube_preload_songs").enabled && !row("youtube_preload_mb").enabled);
-    REQUIRE(change("youtube_preload",0) && data["youtube_preload"]=="off");
+    // The Jellyfin cache: 256 MiB steps up to 16 GiB, more for a larger saved size; Select enters any size.
+    REQUIRE(row("jellyfin_cache_mb").step==256 && row("jellyfin_cache_mb").minimum==256 &&
+            row("jellyfin_cache_mb").maximum==16384-256);
+    REQUIRE(change("jellyfin_cache_mb",4096-256) && !n.typing() && n.update(UINT64_MAX));
+    REQUIRE(data["jellyfin_cache_mb"]=="4096");
+    REQUIRE(command(6,"jellyfin_cache_mb") && n.typing() && ix("preset")==n.items().size());
+    REQUIRE(n.input("40000") && change("save") && data["jellyfin_cache_mb"]=="40000");
+    REQUIRE(row("jellyfin_cache_mb").maximum==39936 && !valid(*field("jellyfin_cache_mb"),"65537"));
+    REQUIRE(command(8,"jellyfin_cache_mb") && data["jellyfin_cache_mb"]=="2048");
+    REQUIRE(command(6,"jellyfin_cache_mb") && n.typing() && n.input("2359"));
+    REQUIRE(change("save") && data["jellyfin_cache_mb"]=="2359");
     REQUIRE(ix("custom_logo")==n.items().size() && !change("custom_logo"));
     REQUIRE(data["custom_logo"]=="private.png");
     // UIMeter and its number both read Value. No negative lower bounds
     // or signed values may reach the native percentage track.
-    for(auto id:{"music_boost","level_target","spotify_boost","apple_music_boost"}){
+    for(auto id:{"music_boost","level_target"}){
         const auto m=row(id);
         REQUIRE(m.kind==NativeRow::slider && m.minimum==0 && m.maximum==100 && m.step==1);
         REQUIRE(m.flags & NativeRow::exact);
     }
     REQUIRE(row("music_boost").current==60 && row("music_boost").label=="Music boost: +6 dB");
     REQUIRE(row("level_target").current==80 && row("level_target").label=="Target loudness: -12 LUFS");
-    REQUIRE(row("spotify_boost").current==40 && row("spotify_boost").label=="Spotify boost: 0 dB");
-    REQUIRE(row("soloist_game_volume").kind==NativeRow::slider && row("soloist_game_volume").current==75);
-    REQUIRE(row("soloist_game_volume").maximum==100 && row("soloist_game_volume").minimum==0);
-    REQUIRE(row("soloist_game_volume").help.find("damage hearing")!=std::string::npos);
-    REQUIRE(change("soloist_game_volume",61) && n.update(UINT64_MAX) && data["soloist_game_volume"]=="61");
-    REQUIRE(row("spotify_boost").current==40);
-    REQUIRE(change("soloist_volume_mode",1) && !row("soloist_game_volume").enabled);
-    REQUIRE(change("soloist_volume_mode",0) && row("soloist_game_volume").enabled);
-    REQUIRE(command(8,"soloist_game_volume") && data["soloist_game_volume"]=="75");
-    REQUIRE(row("spotify_player").help.find("direction")!=std::string::npos);
-    REQUIRE(row("spotify_player").help.find("browser")!=std::string::npos);
     REQUIRE(change("music_boost",0) && n.update(UINT64_MAX) && data["music_boost"]=="-12");
     REQUIRE(change("music_boost",100) && n.update(UINT64_MAX) && data["music_boost"]=="18");
     REQUIRE(change("music_boost",40) && n.update(UINT64_MAX) && data["music_boost"]=="0");
@@ -420,8 +388,7 @@ static int check_native_radio(){
     REQUIRE(change("level_target",100) && n.update(UINT64_MAX) && data["level_target"]=="-10");
     REQUIRE(command(6,"level_target") && n.input("-9.9") && change("save"));
     REQUIRE(n.typing() && change("cancel") && data["level_target"]=="-10");
-    n.tab(1);REQUIRE(change("apple_music",1));n.tab(5);
-    for(auto id:{"music_boost","level_target","spotify_boost","apple_music_boost"}){
+    for(auto id:{"music_boost","level_target"}){
         const auto* spec=field(id);
         REQUIRE(!change(id,-1) && !change(id,101));
         for(int pc=0;pc<=100;++pc){
@@ -431,17 +398,7 @@ static int check_native_radio(){
         }
         REQUIRE(command(8,id) && data[id]==spec->def);
     }
-    REQUIRE(change("spotify_player",2) && !row("spotify_boost").enabled && !row("spotify_launch").enabled);
-    REQUIRE(row("spotify_boost").help.find("Automatic or Desktop app")!=std::string::npos);
-    REQUIRE(change("spotify_player",0) && row("spotify_boost").enabled);
-    REQUIRE(row("apple_music_player").enabled && row("apple_music_boost").enabled);
-    REQUIRE(change("apple_music_player",2) && !row("apple_music_boost").enabled && !row("apple_music_launch").enabled);
-    REQUIRE(row("apple_music_boost").help.find("Automatic, Desktop app or App window")!=std::string::npos);
-    REQUIRE(change("apple_music_player",3) && row("apple_music_boost").enabled && row("apple_music_launch").enabled);
-    REQUIRE(change("apple_music_player",0));
-    n.tab(1);REQUIRE(change("apple_music",0));n.tab(5);
-    REQUIRE(!row("apple_music_player").enabled);
-    std::cout<<"PASS native audio meters: 303 positions, signed labels, exact entry, reset and Spotify / Apple Music routing.\n";
+    std::cout<<"PASS native audio meters: 101 positions each, signed labels, exact entry and reset.\n";
     {
         // Sources > Jellyfin: a section of its own, the login typed in and never shown, Restore all leaves it.
         std::string jf_status;
@@ -452,7 +409,7 @@ static int check_native_radio(){
             if(item.tab=="SOURCES" && (sources.empty() || sources.back()!=item.section))sources.push_back(item.section);
         REQUIRE(sources==std::vector<std::string>({"LIBRARY","SOURCES","JELLYFIN"}));
         REQUIRE(row("jellyfin").label=="Jellyfin" && row("jellyfin_server").label=="Server: (empty)" &&
-                row("jellyfin_playlists").label=="Playlists");
+                row("jellyfin_library_source").label=="Libraries: Studio FM");
         REQUIRE(row("jellyfin").help.find("Status: Fill in Server and Username, then restart the game.")!=std::string::npos);
         REQUIRE(change("jellyfin_server") && n.typing() && n.input("192.168.1.20:8096") && change("save"));
         REQUIRE(data["jellyfin_server"]=="192.168.1.20:8096" && row("jellyfin_server").label=="Server: 192.168.1.20:8096");
@@ -462,14 +419,18 @@ static int check_native_radio(){
         REQUIRE(data["jellyfin_password"]=="pasteX" && row("jellyfin_password").label=="Password: ********");
         for(const auto& item:n.items())REQUIRE(item.label.find("pasteX")==std::string::npos && item.help.find("pasteX")==std::string::npos);
         REQUIRE(row("jellyfin").help.find("Status: Restart the game to connect.")!=std::string::npos);
-        jf_status="Connected (Jellyfin 10.11.5): 3 sources on Custom. Switch to them on the radio wheel.";
+        jf_status="Connected (Jellyfin 10.11.5): 2 libraries, 4 playlists.";
         REQUIRE(n.update(UINT64_MAX) && row("jellyfin").help.find("Status: "+jf_status)!=std::string::npos);
-        REQUIRE(change("jellyfin_shuffle",0) && data["jellyfin_shuffle"]=="0");
-        REQUIRE(change("jellyfin",0) && !row("jellyfin_server").enabled);
+        REQUIRE(change("remember_position",1) && data["remember_position"]=="1");
+        REQUIRE(change("jellyfin",0) && !row("jellyfin_server").enabled && !row("jellyfin_library_source").enabled);
         REQUIRE(row("jellyfin_server").help.find("Turn on Jellyfin first.")!=std::string::npos);
-        REQUIRE(command(9,"jellyfin") && data["jellyfin"]=="1" && data["jellyfin_shuffle"]=="1");
+        // Restore all resets the switches; the login and the library names are kept.
+        REQUIRE(command(9,"jellyfin") && data["jellyfin"]=="1" && data["remember_position"]=="0");
         REQUIRE(data["jellyfin_server"]=="192.168.1.20:8096" && data["jellyfin_password"]=="pasteX");
+        REQUIRE(data["jellyfin_library_source"]=="Studio FM" && !command(9,"jellyfin"));
         REQUIRE(command(8,"jellyfin_password") && data["jellyfin_password"].empty());
+        REQUIRE(command(8,"jellyfin_library_source") && data["jellyfin_library_source"].empty());
+        REQUIRE(row("jellyfin_library_source").label=="Libraries: All");
         n.tab(5);
         REQUIRE(row("jellyfin_api_key").section=="JELLYFIN" && row("jellyfin_api_key").label=="API key: (empty)");
         REQUIRE(row("jellyfin_max_bitrate").step==32 && row("jellyfin_cache_mb").minimum==256 && row("jellyfin_cache_mb").step==256);
@@ -477,7 +438,7 @@ static int check_native_radio(){
         REQUIRE(command(8,"jellyfin_max_bitrate") && data["jellyfin_max_bitrate"]=="0");
         a.jellyfin_status=nullptr;   // jf_status ends here
         n.close();n.open(a);
-        std::cout<<"PASS native Jellyfin: Sources section, hidden login, status, Restore all keeps the login, Advanced steps.\n";
+        std::cout<<"PASS native Jellyfin: Sources section, hidden login, libraries, status, Restore all keeps the login, Advanced steps.\n";
     }
     n.tab(0);
     data["shuffle"]="external";REQUIRE(change("shuffle",0) && data["shuffle"]=="external");
@@ -495,23 +456,23 @@ static int check_native_radio(){
     n.close();
     a.load=[](auto&){return false;};n.open(a);n.tab(0);
     REQUIRE(!change("volume",50) && !command(8,"volume"));
-    n.close();REQUIRE(writes==saves && music.size()==1 && links.size()==1);
+    n.close();REQUIRE(writes==saves && music.size()==1);
     a.load=[&](auto& out){out=data;return true;};
     data["volume"]="31";data["shuffle"]="0";data["private_test"]="keep";
     n.open(a);n.tab(0);
     REQUIRE(command(9,"volume") && ix("yes")==n.items().size());
     REQUIRE(data["volume"]=="90" && data["shuffle"]=="1" && data["private_test"]=="keep");
-    REQUIRE(moves==1 && removes==1);
+    REQUIRE(moves==1);
     REQUIRE(!command(9,"volume") && !command(8,"volume"));
-    REQUIRE(data["station_name"]=="Studio FM" && data["world_share"]=="45" && data["key_pause"]=="F5");
-    REQUIRE(data["custom_logo"]=="private.png" && data["youtube_cache_mb"]=="2359");
+    REQUIRE(data["world_share"]=="45" && data["key_pause"]=="F5" && data["jellyfin_server"]=="192.168.1.20:8096");
+    REQUIRE(data["custom_logo"]=="private.png" && data["jellyfin_cache_mb"]=="2359");
     n.tab(1);
-    REQUIRE(!command(9,"files.open") && change("spotify",0));
-    REQUIRE(!command(8,"links.open") && command(9,"files.open") && ix("yes")==n.items().size());
-    REQUIRE(data["spotify"]=="1" && !command(9,"files.open"));
-    REQUIRE(links.size()==1 && music.size()==1 && data["station_name"]=="Studio FM");
+    REQUIRE(!command(9,"files.open") && change("remember_position",1));
+    REQUIRE(!command(8,"files.open") && command(9,"files.open") && ix("yes")==n.items().size());
+    REQUIRE(data["remember_position"]=="0" && !command(9,"files.open"));
+    REQUIRE(music.size()==1 && data["jellyfin_server"]=="192.168.1.20:8096" && data["jellyfin_username"]=="dj");
     n.tab(5);
-    REQUIRE(command(9,"youtube_cache_mb") && ix("yes")==n.items().size());
+    REQUIRE(command(9,"music_boost") && ix("yes")==n.items().size() && data["jellyfin_cache_mb"]=="2048");
     REQUIRE(data["custom_logo"]=="private.png" && data["pad_wheel_vol_down"]=="X");
     REQUIRE(data["pad_wheel_next_track"]=="RIGHT" && data["pad_next_track"].empty() && data["pad_pause"].empty());
     REQUIRE(data["scrub_step_seconds"]=="8" && !change("scrub_step_seconds",1));
@@ -520,7 +481,7 @@ static int check_native_radio(){
     REQUIRE(data["custom_logo"]=="private.png" && data["pad_wheel_vol_down"]=="B");
     REQUIRE(data["pad_wheel_next_track"]=="UP" && data["scrub_step_seconds"]=="5");
     n.close();
-    data.clear();data["spotify_boost"]="0.0";
+    data.clear();data["music_boost"]="6.0";
     n.open(a);
     for(const auto& x:n.items())REQUIRE(!(x.flags & (NativeRow::reset|NativeRow::reset_all)));
     n.close();
@@ -539,13 +500,13 @@ static int check_native_radio(){
         REQUIRE(row("now_playing_seconds").current==0 && row("level_target").current==100);
         REQUIRE(row("level_target").label=="Target loudness: -10 LUFS");
         REQUIRE(row("wheel_volume").help.find("Step: 10%")!=std::string::npos);
-        REQUIRE(row("pad_wheel_source").label=="Next source: Square");
+        REQUIRE(row("pad_wheel_source").label=="Next station: Square");
         REQUIRE(row("pad_pause").label=="Play / pause: R1 + Square");
         REQUIRE(parse_pad("SQUARE")==parse_pad("X"));
         n.close();
         g_pad_prompts.update(0,parse_pad("X"),false,true);
         n.open(a);n.tab(4);
-        REQUIRE(row("pad_wheel_source").label=="Next source: X");
+        REQUIRE(row("pad_wheel_source").label=="Next station: X");
         REQUIRE(row("scrub_step_seconds").help.find("RT: Fast-forward\nLT: Rewind")!=std::string::npos);
         REQUIRE(row("scrub_step_seconds").help.find("R2:")==std::string::npos);
         REQUIRE(row("pad_pause").label=="Play / pause: RB + X");
@@ -765,10 +726,10 @@ static int check_native_radio(){
             REQUIRE(hint(speaker,"Volume down")==pad_name(g_cfg.pad_wheel_vol_down));
             bool previous=false;
             for(const auto& item:controls_list(!speaker,speaker,2))
-                if(item.action=="Previous source")previous=item.keyboard==key_label(g_cfg.key_prev);
+                if(item.action=="Previous station")previous=item.keyboard==key_label(g_cfg.key_prev);
             REQUIRE(previous);
             for(const auto& item:controls_list(!speaker,speaker,1))
-                REQUIRE(item.action!="Next source" && item.action!="Previous source");
+                REQUIRE(item.action!="Next station" && item.action!="Previous station");
         }
         {
             WheelKeys b;
@@ -972,7 +933,7 @@ static int check_native_radio(){
         g_pad_now=old_pad;g_pad_prev=old_prev;g_cfg=saved;
         std::cout<<"PASS wheel songs: Up/Down, held opener, single press, closed wheel, HUD, independent rebinding and Advanced reset.\n";
     }
-    std::cout<<"PASS Controls split by device, Advanced sections, percentage meters, decimal entry, cache presets, immediate single/tab restore.\n";
-    std::cout<<"PASS native radio: "<<expected<<" settings, "<<hidden<<" INI-only, 6 tabs; meters, choices, contextual drafts, pause-only access, tab-scoped reset, disabled prompts, files, links, direct rename, rebinding, HUD layout, PS/Xbox/key icons and fades; Backspace repeat, UTF-8 erase and editor keys\n";
+    std::cout<<"PASS Controls split by device, Advanced sections, percentage meters, decimal entry, cache sizes, immediate single/tab restore.\n";
+    std::cout<<"PASS native radio: "<<expected<<" settings, "<<hidden<<" INI-only, 6 tabs; meters, choices, contextual drafts, pause-only access, tab-scoped reset, disabled prompts, files, text entry, rebinding, HUD layout, PS/Xbox/key icons and fades; Backspace repeat, UTF-8 erase and editor keys\n";
     return check_pause_entry(nullptr);
 }

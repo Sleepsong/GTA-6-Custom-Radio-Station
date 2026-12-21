@@ -26,10 +26,9 @@ MMRESULT test_write(HWAVEOUT, WAVEHDR* hdr, UINT) {
 }
 }
 namespace fm {
-SongCache fixture_plex("plex-"), fixture_subsonic("subsonic-");
+SongCache fixture_jellyfin("jellyfin-");
 SongCache* test_server_songs(const std::string& id) {
-    for (SongCache* c : {&fixture_plex, &fixture_subsonic}) if (c->owns(id)) return c;
-    return nullptr;
+    return fixture_jellyfin.owns(id) ? &fixture_jellyfin : nullptr;
 }
 }
 #define server_songs test_server_songs
@@ -57,11 +56,36 @@ void write_silence(const fs::path& path) {
     u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
     f.write("data", 4); u32(bytes); f << std::string(bytes, '\0');
 }
+// A local song, as the stations give them to the engine.
+fm::Track local(const std::wstring& file) {
+    fm::Track t;
+    t.id = fm::narrow(file);
+    t.file = file;
+    t.title = fm::narrow(fs::path(file).stem().wstring());
+    return t;
+}
+std::vector<fm::Track> locals(const std::vector<std::wstring>& files) {
+    std::vector<fm::Track> out;
+    for (const auto& f : files) out.push_back(local(f));
+    return out;
+}
+// A Jellyfin song, 12 s long.
+fm::Track remote(const std::string& id, const std::string& title, const std::string& artist = "") {
+    fm::Track t;
+    t.id = id;
+    t.title = title;
+    t.artist = artist;
+    t.duration = 12;
+    return t;
+}
+// Station 0: the music folder's songs. Station 1: a station with no songs (a detour that plays nothing).
+// Station 2: a station of Jellyfin songs, set by each test.
 struct Fixture {
     fm::RadioEngine engine;
     explicit Fixture(const std::vector<std::wstring>& files) {
-        engine.start(silent, {{L"Local",""}, {L"Offline Spotify","",false,1},
-                              {L"Offline playlist","fixture",true}}, files, false, 0, 0);
+        engine.start(silent, {{L"Local"}, {L"Nothing here"}, {L"Jellyfin"}}, false, 0, 0);
+        engine.set_tracks(0, locals(files));
+        engine.set_tracks(1, {});
         engine.set_radio_clock(true);
         engine.set_clock_running(true);
         engine.heartbeat();
@@ -91,76 +115,79 @@ bool refresh(const std::vector<std::wstring>& files, bool ready) {
     Fixture f(files);
     CHECK(f.hear("A", 0.1));
     f.engine.next_track(); CHECK(f.hear("B"));
-    f.engine.set_tracks(2, ready ? std::vector<fm::YtTrack>{{"fixture","Fixture","",12}}
-                                : std::vector<fm::YtTrack>{});
+    f.engine.set_tracks(2, ready ? std::vector<fm::Track>{remote("jellyfin-fixture","Fixture")}
+                                : std::vector<fm::Track>{});
     CHECK(f.engine.track_list_state(2) == (ready ? 1 : 2));
     f.pump(150ms); f.engine.next_track();
     CHECK(f.hear("C"));
     return true;
 }
-bool remove_current(const std::vector<std::wstring>& files, const std::wstring& added, int scenario) {
+// The station's songs change while one plays (a song added to or taken out of the music folder).
+bool songs_changed(const std::vector<std::wstring>& files, const std::wstring& added, int scenario) {
     Fixture f(files);
     CHECK(f.hear("A", 0.1));
-    if (scenario == 1) {
+    if (scenario == 0) {
+        // A song added in front of the one playing: the next one is still the one after it.
+        f.engine.set_tracks(0, locals({added, files[0], files[1], files[2]}));
+        f.pump(160ms); f.engine.next_track();
+        CHECK(f.hear("B"));
+    } else if (scenario == 1) {
+        // The song playing is taken out: it plays on, then the list starts from its top.
+        f.engine.set_tracks(0, locals({files[1], files[2]}));
+        f.pump(160ms); CHECK(f.hear("A"));
         f.engine.next_track(); CHECK(f.hear("B"));
-        // Later old entries vanished too: prefer the old round's wrapped A to the new 0.
-        f.engine.set_files({added, files[0]});
     } else {
-        f.engine.set_files({files[1], files[2]});
-        if (scenario == 2) {
-            // A is still playing but no longer in the list. Inserting a file must not skip B.
-            f.pump(160ms); f.engine.set_files({added, files[1], files[2]});
-        }
+        // Two changes while it plays: still the song after it.
+        f.engine.set_tracks(0, locals({files[0], files[2]}));
+        f.pump(160ms); f.engine.set_tracks(0, locals({added, files[0], files[2]}));
+        f.pump(160ms); f.engine.next_track();
+        CHECK(f.hear("C"));
     }
-    f.pump(160ms); f.engine.next_track();
-    CHECK(f.hear(scenario == 1 ? "A" : "B"));
     return true;
 }
 bool remote_refresh(const std::vector<std::wstring>& files, const std::string& server) {
     Fixture f(files);
     CHECK(f.hear("A", 0.1));
-    std::vector<fm::YtTrack> list = {{server + "a","Remote A","",12}, {server + "b","Remote B","",12}};
+    std::vector<fm::Track> list = {remote(server + "a","Remote A"), remote(server + "b","Remote B")};
     f.engine.set_tracks(2, list);
-    f.engine.prev_station();
+    f.engine.prev_station(); f.engine.prev_station();
     CHECK(f.hear("Remote A"));
-    int other = f.engine.add_station({L"Other playlist","fixture2",true});
-    CHECK(other == 3);
-    f.engine.set_tracks(other, {});
+    f.engine.set_tracks(1, {remote(server + "x","Elsewhere")});   // another station's songs: no change here
     f.engine.next_track(); CHECK(f.hear("Remote B"));
-    f.engine.set_tracks(2, {{server + "c","Remote C","",12}});
+    f.engine.set_tracks(2, {remote(server + "c","Remote C")});
     f.engine.next_track(); CHECK(f.hear("Remote C"));
     return true;
 }
 // Songs the server can't give are passed over, and seeking works in the ones it can.
 bool server_trouble(const std::vector<std::wstring>& files) {
     Fixture f(files);
-    f.engine.set_tracks(2, {{"subsonic-a","Remote A","Band",12}, {"subsonic-broken","Broken","",12}, {"subsonic-b","Remote B","",12}});
-    f.engine.prev_station();
+    f.engine.set_tracks(2, {remote("jellyfin-a","Remote A","Band"), remote("jellyfin-broken","Broken"), remote("jellyfin-b","Remote B")});
+    f.engine.prev_station(); f.engine.prev_station();
     CHECK(f.hear("Remote A", 0.1));
     CHECK(f.engine.now_playing().artist == "Band" && f.engine.now_playing().len_s == 12);
     f.engine.seek_by(5000); CHECK(f.hear("Remote A", 4.5));
     f.engine.next_track(); CHECK(f.hear("Remote B"));
-    f.engine.set_tracks(2, {{"subsonic-broken","Broken","",12}});
+    f.engine.set_tracks(2, {remote("jellyfin-broken","Broken")});
     f.engine.next_track(); f.pump(300ms);
-    f.engine.next_station(); CHECK(f.hear("A"));   // nothing playable there: other sources still work
+    f.engine.next_station(); CHECK(f.hear("A"));   // nothing playable there: other stations still work
     return true;
 }
-bool clock_off(const std::vector<std::wstring>& files, bool spotify) {
+bool clock_off(const std::vector<std::wstring>& files, bool empty) {
     Fixture f(files);
     f.engine.set_radio_clock(false);
     CHECK(f.hear("A", 0.1));
     f.engine.next_track(); CHECK(f.hear("B"));
     f.engine.seek_by(3200); CHECK(f.hear("B", 3.0));
     const double before = f.engine.now_playing().pos_s;
-    if (spotify) {
+    if (empty) {
         f.engine.next_station();
         CHECK(f.until([](const fm::NowPlaying& n) { return n.len_s == 0; }));
     } else {
-        f.engine.set_tracks(2, {{"plex-x","Remote X","",12}});
+        f.engine.set_tracks(2, {remote("jellyfin-x","Remote X")});
         f.engine.prev_station(); CHECK(f.hear("Remote X"));
     }
     f.pump(950ms);
-    if (spotify) f.engine.prev_station(); else f.engine.next_station();
+    if (empty) f.engine.prev_station(); else f.engine.next_station();
     CHECK(f.hear("B"));
     double moved = f.engine.now_playing().pos_s - before;
     CHECK(moved >= -0.10 && moved < 0.50);
@@ -203,26 +230,23 @@ int wmain(int argc, wchar_t** argv) {
         std::error_code ec;
         return id.ends_with("broken") || !fs::copy_file(files[0], to, ec) ? "" : ".wav";
     };
-    fm::fixture_plex.start(silent, (root / L"plex").wstring(), 256, download);
-    fm::fixture_subsonic.start(silent, (root / L"subsonic").wstring(), 256, download);
+    fm::fixture_jellyfin.start(silent, (root / L"jellyfin").wstring(), 256, download);
     int failures = 0;
     auto run = [&](const char* name, bool pass) {
         std::cout << ' ' << name << (pass ? ": PASS\n" : ": FAIL\n"); failures += !pass;
     };
     run("unrelated playlist ready", refresh(files, true));
     run("unrelated playlist empty", refresh(files, false));
-    run("removed current", remove_current(files, added, 0));
-    run("removed current and successors, wrap old order", remove_current(files, added, 1));
-    run("two updates while removed track still plays", remove_current(files, added, 2));
-    run("Spotify detour", detour(files, false, false));
-    run("paused Spotify detour", detour(files, true, false));
-    run("Spotify detour across track end", detour(files, false, true));
-    run("current versus unrelated remote playlist refresh", remote_refresh(files, "plex-"));
-    run("the same with Subsonic", remote_refresh(files, "subsonic-"));
-    run("Subsonic songs that can't be had", server_trouble(files));
-    run("clock Off, Spotify detour holds position and order", clock_off(files, true));
-    run("clock Off, library detour holds position and order", clock_off(files, false));
-    fm::fixture_plex.stop();
-    fm::fixture_subsonic.stop();
+    run("song added in front of the one playing", songs_changed(files, added, 0));
+    run("song playing taken out", songs_changed(files, added, 1));
+    run("two changes while a song plays", songs_changed(files, added, 2));
+    run("detour to a station with no songs", detour(files, false, false));
+    run("paused detour", detour(files, true, false));
+    run("detour across track end", detour(files, false, true));
+    run("current versus other station's songs refresh", remote_refresh(files, "jellyfin-"));
+    run("Jellyfin songs that can't be had", server_trouble(files));
+    run("clock Off, empty-station detour holds position and order", clock_off(files, true));
+    run("clock Off, Jellyfin detour holds position and order", clock_off(files, false));
+    fm::fixture_jellyfin.stop();
     return failures ? 1 : 0;
 }

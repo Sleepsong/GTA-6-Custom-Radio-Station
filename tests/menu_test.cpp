@@ -24,11 +24,11 @@ static int save_help_flow() {
         return out;
     };
     T(focus_row(m,"Shuffle") && help().find("Saves immediately.")!=std::string::npos);
-    T(focus_row(m,"Even out song volume") && help().find("next track")!=std::string::npos);
-    T(select_category(m,"Wheel & appearance") && focus_row(m,"Station name"));
+    T(focus_row(m,"Even out song volume") && help().find("next song")!=std::string::npos);
+    T(select_category(m,"Music sources") && focus_row(m,"Jellyfin libraries"));
     m.choose();
     T(help().find("Select Save to keep your edit.")!=std::string::npos);
-    T(help().find("Reopen the radio wheel")!=std::string::npos);
+    T(help().find("A station can narrow this")!=std::string::npos);
     m.back();
     T(select_category(m,"World radios") && focus_row(m,"Genre filter"));
     m.choose();
@@ -38,7 +38,7 @@ static int save_help_flow() {
 }
 static int audio_range_and_text_edits() {
     Menu m;
-    std::map<std::string,std::string> disk{{"music_boost","24"},{"spotify_boost","-29"}};
+    std::map<std::string,std::string> disk{{"music_boost","24"},{"level_target","-29"}};
     int writes=0;
     m.act.load=[&](auto &dst){dst=disk;return true;};
     m.act.save=[&](auto &f,auto &before,auto &after)->std::string{
@@ -53,15 +53,15 @@ static int audio_range_and_text_edits() {
     m.change(1);m.flush_slider();T(writes==0);
     m.choose();m.choose();T(writes==0 && disk["music_boost"]=="24");
     m.change(-1);m.flush_slider();T(writes==1 && disk["music_boost"]=="17");
-    T(browse_settings(m,"Music sources",true));
-    T(focus_row(m,field("spotify_boost")->label) && viewed()=="-12 dB");
-    m.change(1);m.flush_slider();T(writes==2 && disk["spotify_boost"]=="-11");
-    T(browse_settings(m,"Wheel & appearance"));
-    T(focus_row(m,"Station name"));m.choose();m.type("   ");m.choose();
-    T(m.editing() && m.message=="Enter a station name." && writes==2);
-    m.back();m.choose();m.type("  My FM  ");m.choose();
-    T(!m.editing() && disk["station_name"]=="My FM" && writes==3);
-    T(!valid(*field("station_name"),"   "));
+    T(focus_row(m,field("level_target")->label) && viewed()=="-20 LUFS");
+    m.change(1);m.flush_slider();T(writes==2 && disk["level_target"]=="-19");
+    T(browse_settings(m,"Music sources"));
+    // Blank means every library: the default, so nothing is written.
+    T(focus_row(m,"Jellyfin libraries") && viewed()=="All");m.choose();m.type("   ");m.choose();
+    T(!m.editing() && m.message=="No changes." && writes==2);
+    m.choose();m.type("  Music; Soundtracks  ");m.choose();
+    T(!m.editing() && disk["jellyfin_library_source"]=="Music; Soundtracks" && writes==3);
+    T(viewed()=="Music; Soundtracks" && valid(*field("jellyfin_library_source"),""));
     std::cout<<"Effective boost ranges, legacy INI preservation and text normalization passed.\n";
     return 0;
 }
@@ -90,16 +90,16 @@ static int jellyfin_flow() {
     T(!m.editing() && disk["jellyfin_password"]==" a ;b" && viewed()=="********");
     T(m.view().value=="Saved: ********");
     T(focus_row(m,"Jellyfin") && m.view().note.find("Status: Restart the game to connect.")!=std::string::npos);
-    status="Connected (Jellyfin 10.11.5): 3 sources on Custom. Switch to them on the radio wheel.";
+    status="Connected (Jellyfin 10.11.5): 2 libraries, 4 playlists.";
     T(m.view().note.find("Status: "+status)!=std::string::npos);
     status.clear();
     m.choose();
-    T(disk["jellyfin"]=="0" && !focus_row(m,"Jellyfin server") && !focus_row(m,"Jellyfin playlists"));
+    T(disk["jellyfin"]=="0" && !focus_row(m,"Jellyfin server") && !focus_row(m,"Jellyfin libraries"));
     T(focus_row(m,"Jellyfin") && m.view().note.find("Status: Off.")!=std::string::npos);
     m.choose();
-    T(disk["jellyfin"]=="1" && focus_row(m,"Jellyfin playlists"));
-    m.choose();
-    T(disk["jellyfin_playlists"]=="0");
+    T(disk["jellyfin"]=="1" && focus_row(m,"Jellyfin libraries") && viewed()=="All");
+    m.choose();m.type("Music;Audiobooks ;x");m.choose();
+    T(!m.editing() && disk["jellyfin_library_source"]=="Music;Audiobooks ;x" && viewed()=="Music;Audiobooks ;x");
     T(browse_settings(m,"Music sources",true));
     T(focus_row(m,"Jellyfin API key") && viewed()=="(empty)");
     T(focus_row(m,"Jellyfin max bitrate") && viewed()=="No limit" && m.adjusting_slider());
@@ -110,7 +110,7 @@ static int jellyfin_flow() {
     T(disk["jellyfin_cache_mb"]=="1792");
     const Field &bitrate=*field("jellyfin_max_bitrate"), &password=*field("jellyfin_password");
     T(valid(bitrate,"0") && valid(bitrate,"32") && valid(bitrate,"320") && !valid(bitrate,"31") && !valid(bitrate,"321"));
-    T(valid(password,"x ;y") && !valid(*field("station_name"),"x ;y") && !valid(password,"two\nlines"));
+    T(valid(password,"x ;y") && !valid(*field("custom_logo"),"x ;y") && !valid(password,"two\nlines"));
     std::cout<<"Jellyfin: Sources section, hidden login, untrimmed password, status and steps passed.\n";
     return 0;
 }
@@ -127,8 +127,9 @@ static int audited_layout_flow() {
         }); return found;
     };
     m.open();
-    T(select_category(m,"Music sources") && m.view().services_sections);
-    T(m.view().rows.at(0)=="Local Files" && m.view().rows.at(1)=="YouTube Links");
+    // Local Files is the only library entry: it heads the list, with no section headings.
+    T(select_category(m,"Music sources") && !m.view().services_sections);
+    T(m.view().rows.at(0)=="Local Files" && m.view().rows.at(1)=="Remember song position");
     T(select_category(m,"Wheel & appearance") && focus_row(m,"Now Playing"));
     auto arrow=[&](bool right) {
         const auto v=m.view();
@@ -139,7 +140,7 @@ static int audited_layout_flow() {
     arrow(false);T(!m.editing() && disk["now_playing"]=="1");
     m.change(-1);T(disk["now_playing"]=="0");
     m.choose();T(m.editing() && m.view().rows.size()==3);m.back();
-    T(focus_row(m,"Station name"));m.choose();
+    T(select_category(m,"Music sources") && focus_row(m,"Jellyfin server"));m.choose();
     T(m.view().text_entry && footer("Tab") && footer("Move focus") && !footer("WASD"));m.back();
     T(select_category(m,"Controls") && focus_row(m,"Play / pause"));m.choose();
     T(focus_row(m,"Keyboard"));m.choose();
@@ -153,7 +154,7 @@ static int audited_layout_flow() {
         const auto a=viewport_shape({.455f,.4f,42.f/3840.f,42.f/2160.f},s,w,h);
         T(s==Shape::capsule && std::abs(a.w*w-a.h*h)<.01f);
     }
-    std::cout<<"In-list choice chevrons, hierarchical picker, contextual prompts, source sections and round switches across three aspect ratios passed.\n";
+    std::cout<<"In-list choice chevrons, hierarchical picker, contextual prompts, the Sources list and round switches across three aspect ratios passed.\n";
     return 0;
 }
 int main(int argc, char **argv) {
@@ -212,20 +213,29 @@ int main(int argc, char **argv) {
         T(valid(f, f.def));
         T(!f.description.empty() && f.description.size() <= 74);
     }
-    // In the menu the controls preset and Soloist startup wait for a restart (the menu says so when it saves).
+    // In the menu the controls preset waits for a restart (the menu says so when it saves).
     // Jellyfin connects when the game starts.
-    for(const auto &f:fields()) if(f.tier!=Tier::ini) { T(!f.restart || f.key == "controls_preset" || f.key == "soloist_prepare_early" ||
+    for(const auto &f:fields()) if(f.tier!=Tier::ini) { T(!f.restart || f.key == "controls_preset" ||
                                                           f.key.starts_with("jellyfin")); }
     T(field("radio_clock")->label=="Radio Clock" && field("radio_clock")->def=="1");
     T(field("pause_when_unfocused")->label=="Pause when unfocused" && field("pause_when_unfocused")->def=="0");
     T(values(cfg).at("radio_clock")=="1" && values(cfg).at("pause_when_unfocused")=="0");
-    T(keys.size() == 126 && !keys.count("pad_scrub_hold"));
+    T(keys.size() == 99 && !keys.count("pad_scrub_hold"));
     T(keys.count("key_add_youtube") == 0 && keys.count("pad_add_youtube") == 0);
+    // Only the music folder and Jellyfin are left: no setting of the removed sources, and every station
+    // names itself in its own file.
+    for (const auto &key : keys)
+        for (const char *gone : {"youtube", "spotify", "soloist", "apple", "tidal", "plex", "subsonic", "soundcloud"})
+            T(key.find(gone) == std::string::npos);
+    for (const char *k : {"station_name", "hide_uninstalled", "jellyfin_library", "jellyfin_shuffle", "jellyfin_playlists"})
+        T(!field(k));
+    T(field("jellyfin_library_source") && field("jellyfin_library_source")->kind == "text" &&
+      field("jellyfin_library_source")->def.empty() && field("jellyfin_library_source")->group == "Music sources");
     T(field("now_playing") && field("now_playing")->def == "1" && valid(*field("now_playing"), "2"));
     T(field("now_playing_x")->tier == Tier::ini && field("now_playing_y")->tier == Tier::ini);
     for (const char *k : {"silence_clone", "long_show", "mute_game_radio", "play_outside_car", "outside_range", "outside_volume",
                           "car_muffle", "play_from_radios", "radio_range", "radio_volume", "spatial_sound", "mode",
-                          "game_sound", "media_slider", "station_icon", "youtube_auto_update", "custom_logo"})
+                          "game_sound", "media_slider", "station_icon", "custom_logo"})
         T(field(k) && field(k)->tier == Tier::ini);
     // The controls preset and the held wheel actions live in Settings -> Controls and apply at once.
     for (const char *k : {"controls_preset", "pad_wheel_pause", "pad_wheel_hold_next_source",
@@ -233,11 +243,11 @@ int main(int argc, char **argv) {
                           "source_hold_seconds"})
         T(field(k) && field(k)->tier == Tier::regular && field(k)->group == "Controls" &&
           field(k)->restart == (std::string(k) == "controls_preset"));
-    for (const char *k : {"level_mode", "level_target", "music_boost", "spotify_player", "spotify_boost",
-                          "apple_music_player", "apple_music_launch", "apple_music_boost", "volume_step",
-                          "youtube_cache_mb", "key_toggle"})
+    for (const char *k : {"level_mode", "level_target", "music_boost", "volume_step", "jellyfin_api_key",
+                          "jellyfin_max_bitrate", "jellyfin_cache_mb", "key_toggle"})
         T(field(k) && field(k)->tier == Tier::advanced);
-    for (const char *k : {"volume", "shuffle", "world_genre", "world_share", "key_pause", "pad_pause", "wheel_volume", "apple_music"})
+    for (const char *k : {"volume", "shuffle", "world_genre", "world_share", "key_pause", "pad_pause", "wheel_volume", "jellyfin",
+                          "jellyfin_library_source"})
         T(field(k) && field(k)->tier == Tier::regular);
     const auto packaged = values(cfg);
     for (auto &kv : packaged)
@@ -291,11 +301,11 @@ int main(int argc, char **argv) {
         T(s.poll(start, true, false, 0, true, start | rb, 1000) == G::none);
         T(G{}.poll(0, true, true, 0, true, 0xffff, 1000) == G::none);
         // The legend shows the hold time from radio.ini; 0 s acts on press, so no "hold".
-        T(fm::hold_label("Next source", 4) == "Next source (hold 4s)");
+        T(fm::hold_label("Next station", 4) == "Next station (hold 4s)");
         T(fm::hold_label("Play / pause", 2) == "Play / pause (hold 2s)");
         T(fm::hold_label("Play / pause", 1.5f) == "Play / pause (hold 1.5s)");
         T(fm::hold_label("Play / pause", 0.25f) == "Play / pause (hold 0.3s)");
-        T(fm::hold_label("Next source", 0) == "Next source");
+        T(fm::hold_label("Next station", 0) == "Next station");
     }
     {
         // Every preset is a complete, valid binding set, built for the hold D-pad Left radio wheel.
@@ -392,8 +402,8 @@ int main(int argc, char **argv) {
     T(!valid(*field("volume"), "101"));
     T(valid(*field("pad_pause"), "CREATE+R3"));
     T(!valid(*field("pad_pause"), "R3+TYPO"));
-    T(valid(*field("station_name"), "abc" /* utf8 tested on disk below */));
-    T(!valid(*field("station_name"), "A\nB"));
+    T(valid(*field("jellyfin_library_source"), "abc" /* utf8 tested on disk below */));
+    T(!valid(*field("jellyfin_library_source"), "A\nB"));
     T(!valid(*field("key_pause"), "F7junk"));
     std::string a = "\xef\xbb\xbf; header\r\nVolume = 11 ; quiet\r\nunknown=z\r\nvolume=20\r\n";
     auto b = edited(a, "volume", "72");
@@ -407,18 +417,6 @@ int main(int argc, char **argv) {
     T(edited(old_binds, "key_next_source", "F10") ==
         "key_next_source=F10\r\nKey_Next = F10 ; keep\r\npad_prev=LEFT\r\nkey_skip=F8\r\n");
 
-    T(link_url("Mix=https://music.youtube.com/watch?v=a") == "https://music.youtube.com/watch?v=a");
-    T(link_url("https://example.com/youtube.com/abc").empty());
-    T(link_url("https://youtube.com@fake.test/a").empty());
-    T(link_url("Sets=https://soundcloud.com/artist/sets/chill") == "https://soundcloud.com/artist/sets/chill");
-    T(link_url("https://soundcloud.com.fake.test/artist").empty());
-    T(youtube_identity("https://soundcloud.com/Artist/Sets/Chill/?si=x") == "https://soundcloud.com/artist/sets/chill");
-    T(youtube_identity("https://m.soundcloud.com/artist/track") == youtube_identity("https://soundcloud.com/artist/track"));
-    T(youtube_identity("https://soundcloud.com/").empty());
-    T(without_link("# keep\r\nOther=https://youtu.be/other\r\nMine=https://youtu.be/id\r\n", "https://youtu.be/id") ==
-      "# keep\r\nOther=https://youtu.be/other\r\n");
-    T(without_link("other=unchanged ; comment https://youtu.be/id\r\nMine=https://youtu.be/id\r\n",
-                   "https://youtu.be/id") == "other=unchanged ; comment https://youtu.be/id\r\n");
     T(!field("song_lines")->restart && field("play_from_radios")->restart && field("show_song")->restart);
     auto path = std::filesystem::temp_directory_path() /
                 std::filesystem::path(L"Radio menu test \u0416 " + std::to_wstring(GetCurrentProcessId()) + L".ini");

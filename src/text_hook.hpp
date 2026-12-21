@@ -1,13 +1,16 @@
 #pragma once
 
 #include "radio_engine.hpp"
+#include "wheel_inject.hpp"
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace fm {
 
-// Text label used only by the Custom station's wheel entry (joaat("VIP_RADIO_CUSTOM")).
+// Text label of the first station's wheel entry (joaat("VIP_RADIO_CUSTOM")). Every station's label is its station
+// hash (custom_slot_hash).
 inline constexpr uint32_t kCustomLabel = 0xF60CF1EAu;
 
 // Hooks the game's text dictionary lookup. template_label = a real label whose text object is
@@ -17,12 +20,13 @@ bool text_hook_have_template();
 // Allow the pause provider to publish only its own labels through the
 // existing dictionary when the runner already supplies UI translations.
 bool radio_menu_dictionary(bool enable);
-// Builds Custom's text object once a template has been seen. Returns true when Custom has a name.
-bool text_hook_build(LogFn log, const std::string& name);
+// Builds the stations' text objects (names[i] for the station in slot i) once a template has been seen.
+// Returns true when they have names.
+bool text_hook_build(LogFn log, const std::vector<std::string>& names);
 bool text_hook_ready();
-// Changes Custom's label text after text_hook_build succeeded (game thread). The game may keep
+// Changes a station's label text after text_hook_build succeeded (game thread). The game may keep
 // showing the old text until the radio wheel is opened again.
-bool text_hook_set(const std::string& text);
+bool text_hook_set(int slot, const std::string& text);
 // The radio wheel's song lines for Custom: sets the text of Custom's song title / artist labels
 // (game thread). An empty string means no label (the game then shows no line).
 bool text_hook_set_song(const std::string& title, const std::string& artist);

@@ -17,7 +17,7 @@ not visible in exclusive fullscreen, try borderless mode.
 
 * The six tabs contain 51 radio settings. The permanent Editor section is gone.
   Numeric settings use the game's meters. Left/right or drag adjusts the value.
-  Select a number for exact entry. Music boost, Spotify boost and Target
+  Select a number for exact entry. Music boost and Target
   loudness show the real dB or LUFS value beside the name. The number on
   the right is the bar position (0–100), not the gain: 0 dB is 40% and
   +6 dB is 60%. Target loudness runs from -20 to -10 LUFS (-12 is 80%).
@@ -25,33 +25,30 @@ not visible in exclusive fullscreen, try borderless mode.
   meter and seconds for exact entry. The cache slider covers 0–16 GiB in
   256 MiB steps and expands for larger saved values. Select it for presets or
   an exact size up to 1,000,000 MiB. A disk space warning appears above 16 GiB.
-* **Station name**: type a new name or use **Paste name**, then press Enter
-  or choose Save. Backspace deletes a character; hold to repeat. Esc discards the draft. Reopen the wheel to see the change.
-  The plugin includes the CUSTOM artwork. Your own `logo.png` still takes priority.
+* **Station names and logos** aren't in the menu: each station's file in the `stations` folder sets its
+  `name` and `icon` (see [Stations](../README.md#stations)). Restart the game after changing them.
+  The plugin includes the CUSTOM artwork for stations without their own logo. Your own `logo.png` still takes priority.
   The logo filename is INI-only: set `custom_logo` in `radio.ini` and restart.
   Blank selects a game icon instead. The default `station_icon=-1` uses the hidden station slot.
 * Select a number for precise entry. Other text and color drafts support
   typing, paste and individual characters. Save commits; Back discards.
-* **Controls → Controller - Radio wheel**: open the radio wheel or speaker screen on Custom. By default, tap D-pad
+* **Controls → Controller - Radio wheel**: open the radio wheel or speaker screen on one of your stations. By default, tap D-pad
   Up for the next song or Down for the previous one. The button that opens
   the wheel is not part of either binding. These work with wheel volume off.
   **Volume step** sets a wheel increment of 1 to 10 percentage points (default five).
-  Custom and built-in volume levels save separately.
+  Your stations' and the built-in stations' volume levels save separately.
   On the open wheel use **R2/RT** to fast-forward or **L2/LT** to rewind.
   A light press moves one second; full presses use **Seek step** (default
   five seconds, range 1 to 20). Hold to repeat. A trigger already down while driving must
-  be released first. Live streams cannot be rewound.
+  be released first.
 * **Controls → Keyboard shortcuts** includes every keyboard binding. Only
-  seeking requires the Custom radio wheel or speaker screen. Hold **U** to rewind or
+  seeking requires the radio wheel or speaker screen. Hold **U** to rewind or
   **O** to seek forward in one-second steps. Existing bindings, including
-  blank ones, are preserved. External players must support seeking.
-* **Advanced** groups Audio, Playback, YouTube, Spotify and Controller - Anytime.
+  blank ones, are preserved.
+* **Advanced** groups Audio, Playback, Jellyfin and Controller - Anytime.
   Anytime Play / pause, Next song and Previous song start unassigned to avoid
   the game’s R1/RB station switch. The keyboard toggle also starts unassigned:
-  use the wheel to select Custom. LarpCity uses F8 for vehicle camera auto-centering.
-  **Spotify → Player**: the desktop app can route music through game audio.
-  The web player plays directly through your browser, without in-game
-  direction or muffling. Automatic prefers the desktop app.
+  use the wheel to select a station. LarpCity uses F8 for vehicle camera auto-centering.
   **Appearance → Controller icons** selects PlayStation or Xbox prompts; Automatic
   follows the controller you pressed last.
 * To rebind, select **Change key** or **Change button**, release the controls,
@@ -63,21 +60,22 @@ not visible in exclusive fullscreen, try borderless mode.
   bindings greyed out; choose Custom to change them. **Restore all** on Controls
   sets the preset back to Custom first. See
   [Controls presets](../SETTINGS.md#controls-presets).
-* **Controller - Radio wheel** also has the held actions: **Next source (hold)**,
-  **Previous source (hold)**, **Play / pause (hold)** and their hold times
+* **Controller - Radio wheel** also has the held actions: **Next station (hold)**,
+  **Previous station (hold)**, **Play / pause (hold)** and their hold times
   (0 to 10 seconds in half-second steps; select for an exact time, 0 acts on press).
-* **Sources → Local Files** lists local tracks and includes Open Music Folder.
-  **Sources → YouTube Links** lists URLs and includes Add copied YouTube link.
-  Both have Refresh. Each entry has a details page; failed links can be retried.
-  Long lists use scrollable groups of 128. The help panel shows the path or URL
-  so you can distinguish identical names. A separate confirmation is required
-  for removal. A local track moves to removed-music, never permanent deletion;
-  removing a URL does not delete cached audio. Back navigates one level.
+* **Sources → Local Files** lists local tracks and includes Open Music Folder
+  and Refresh. Each entry has a details page. Long lists use scrollable groups
+  of 128. The help panel shows the path so you can distinguish identical names.
+  A separate confirmation is required for removal. A local track moves to
+  removed-music, never permanent deletion. Back navigates one level.
+* **Sources → Jellyfin** holds the server, login and **Jellyfin libraries**
+  (`library_source`); **Advanced → Jellyfin** the API key, bitrate and cache.
+  They are kept in `jellyfin.ini`.
 * The native footer's **Restore default** applies to the focused radio setting
   and **Restore all** only to the current tab. Each is dimmed when there is no
   change to undo. Neither affects other tabs, game preferences, INI-only
-  options, tracks or links. Both resets take effect without confirmation.
-  Music and link removals still require confirmation.
+  options, tracks or station files. Both resets take effect without confirmation.
+  Music removals still require confirmation.
   Reset all uses the existing per-field conflict checks; if a write fails, it
   stops and reports the error rather than overwriting a concurrent edit.
 

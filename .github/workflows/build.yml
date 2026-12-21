@@ -74,7 +74,7 @@ jobs:
       - name: Build
         run: cmake --build build/mod --config Release --parallel 4
 
-      - name: MP4 decoding, Subsonic, Jellyfin and radio menu tests
+      - name: MP4 decoding, stations, Jellyfin and radio menu tests
         run: |
           cmake -S tests -B build/tests -A x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -82,7 +82,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_tests.exe tests/data
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          build/tests/Release/gta6cr_subsonic_tests.exe "$env:RUNNER_TEMP/subsonic-$([guid]::NewGuid())"
+          build/tests/Release/gta6cr_stations_tests.exe "$env:RUNNER_TEMP/stations-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_jellyfin_tests.exe "$env:RUNNER_TEMP/jellyfin-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -123,7 +123,6 @@ jobs:
           Copy-Item third_party/radio-native/LICENSE dist/GTA6-Custom-Radio/LICENSE-NativeUI.txt
           Copy-Item third_party/minhook/LICENSE.txt dist/GTA6-Custom-Radio/LICENSE-MinHook.txt
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi dist/GTA6-Custom-Radio/plugins/
-          ./soloist/Build.ps1 -Destination dist/GTA6-Custom-Radio/plugins/gta6-custom-radio
           build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path dist/GTA6-Custom-Radio/plugins/gta6-custom-radio.asi).Path
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Content dist/GTA6-Custom-Radio/SOURCE.txt "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA"
@@ -202,7 +201,7 @@ jobs:
           Run "/install `"$root`""
           $must = 'xinput1_4.dll','vise_core.dll','vise-bundle.json','vise.ini','plugins\gta6-custom-radio.asi',
                   'plugins\gta6-custom-radio\custom-index.lsix','plugins\gta6-custom-radio\dj-index.lsix',
-                  'plugins\gta6-custom-radio\radio.ini','plugins\gta6-custom-radio\youtube.txt',
+                  'plugins\gta6-custom-radio\radio.ini',
                   'plugins\gta6-custom-radio\README.txt','plugins\gta6-custom-radio\.installed-version',
                   'plugins\gta6-custom-radio\fonts\Barlow-SemiBold.ttf','plugins\gta6-custom-radio\fonts\BarlowCondensed-Bold.ttf',
                   'plugins\gta6-custom-radio\fonts\barlow-OFL.txt','plugins\gta6-custom-radio\music'

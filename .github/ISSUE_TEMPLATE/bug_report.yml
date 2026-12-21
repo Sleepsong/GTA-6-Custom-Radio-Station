@@ -37,12 +37,9 @@ body:
       multiple: true
       options:
         - Music folder (my own files)
-        - YouTube / SoundCloud links
-        - Spotify
-        - Apple Music
-        - TIDAL
-        - Plex
         - Jellyfin
+        - Station files (which songs a station plays)
+        - Station logos
         - Doesn't matter / all of them
   - type: dropdown
     id: input

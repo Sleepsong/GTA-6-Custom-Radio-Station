@@ -42,7 +42,7 @@ static bool browse_settings(Menu &m,std::string_view group,bool advanced=false) 
 static int direct_settings_flow() {
     Menu m;
     bool xbox=false;
-    int opened=0, added=0, removed=0, retried=0, scanned=0, deleted=0;
+    int opened=0, scanned=0, deleted=0;
     bool fail_delete=true;
     const std::string track="Nested\\First song.flac";
     m.act.local_files=[&]{++scanned;return deleted ? std::vector<std::pair<std::string,std::string>>{} :
@@ -54,13 +54,8 @@ static int direct_settings_flow() {
             ++deleted; return {};
         };
     };
-    m.act.link_status=[&](const auto &){return retried ? "Checking" : "Failed";};
-    m.act.retry=[&](const auto &){++retried;return "Checking again";};
     m.act.load=[](auto &){return true;};
     m.act.folder=[&]{++opened; return "Opened";};
-    m.act.links=[] { return std::vector<std::pair<std::string,std::string>>{{"https://youtu.be/example","Example"}}; };
-    m.act.add=[&]{++added; return "Added";};
-    m.act.remove=[&](const auto &){++removed; return "Removed";};
     m.act.xbox_prompts=[&]{return xbox;};
     auto painted=[&](const std::string &token,float lo,float hi) {
         bool shown=false;
@@ -107,21 +102,10 @@ static int direct_settings_flow() {
     m.choose();m.move(1);m.choose();T(m.view().title=="Local Files" && deleted==0 && m.message=="Could not move the file.");
     fail_delete=false;m.choose();m.move(1);m.choose();T(m.view().title=="Local Files" && deleted==1 && scanned==4);
     T(m.view().note=="No playable files found in the music folder.");
-    m.back(); T(m.view().title=="Music sources");
-    T(focus_row(m,"YouTube Links"));
-    T(m.view().note.find("public or unlisted")!=std::string::npos);
-    m.choose();
-    T(m.view().note.find("Private links")!=std::string::npos);
-    T(m.view().title=="YouTube Links" && glyph("B",Face::prompt_xbox,footer_y,1));
-    m.choose(); T(added==1);
-    T(focus_row(m,"Example")); m.choose();
-    T(focus_row(m,"Retry link")); m.choose(); T(retried==1 && m.view().values.back()=="Checking");
-    m.choose(); T(!focus_row(m,"Retry link")); T(focus_row(m,"Keep link"));
-    m.choose(); T(removed==0); // confirmation starts on Keep link
-    T(focus_row(m,"Example")); m.choose();
-    T(focus_row(m,"Remove link")); m.choose();
-    T(removed==1);
-    m.back(); T(m.view().title=="Music sources");
+    T(glyph("B",Face::prompt_xbox,footer_y,1));
+    m.back(); T(m.view().title=="Music sources" && m.view().selected==0);
+    // No YouTube Links entry: Local Files is the only library row.
+    T(!focus_row(m,"YouTube Links") && m.view().rows.at(0)=="Local Files");
     T(select_category(m,"Controls") && focus_row(m,"Play / pause"));
     m.choose(); T(focus_row(m,"Controller")); m.choose();
     T(m.capturing() && glyph("RMB",Face::prompt_key,footer_y,1) && glyph("Esc",Face::prompt_key,footer_y,1) && !glyph("B",Face::prompt_xbox,footer_y,1));
@@ -358,14 +342,12 @@ static int settings_flow() {
     m.back();
     T(focus_row(m, "Music sources"));
     m.choose();
-    T(focus_row(m, "YouTube cache size"));
+    // The Jellyfin cache is a slider in the list; Select opens the exact entry with its - / + steppers.
+    T(focus_row(m, "Jellyfin cache size"));
     const auto cache_row=m.view().selected-m.view().first;
-    T(!m.adjusting_slider() && m.view().widgets[cache_row].kind!=Widget::slider);
+    T(m.adjusting_slider() && m.view().widgets[cache_row].kind==Widget::slider);
     m.choose();
-    T(m.view().rows==std::vector<std::string>({"Off","1 GiB","2 GiB","4 GiB","8 GiB","16 GiB","Custom..."}));
-    T(m.view().selected==2 && !m.view().stepper);
-    T(focus_row(m,"Custom...")); m.choose();
-    T(m.view().stepper && m.view().footer == Footer::rows);
+    T(m.view().stepper && m.view().footer == Footer::rows && m.view().title=="Jellyfin cache size");
     m.move(-1);
     T(m.view().footer == Footer::minus);
     auto painted_focus = [&](Area expected) {
@@ -381,7 +363,7 @@ static int settings_flow() {
     m.change(1);
     T(m.view().footer == Footer::plus && painted_focus(plus_button));
     m.choose();
-    T(m.view().footer == Footer::plus && painted("2048 MiB") && !disk.count("youtube_cache_mb"));
+    T(m.view().footer == Footer::plus && painted("2048 MiB") && !disk.count("jellyfin_cache_mb"));
     m.move(1);
     T(m.view().footer == Footer::rows && m.view().selected == 0);
     T(step_button("+") && painted("2304 MiB"));
@@ -389,15 +371,16 @@ static int settings_flow() {
     m.choose();
     T(step_button("+") && painted("2305 MiB"));
     m.choose();
-    T(disk["youtube_cache_mb"] == "2305");
+    T(disk["jellyfin_cache_mb"] == "2305");
+    T(!m.editing() && m.view().rows.at(m.view().selected-m.view().first)=="Jellyfin cache size");
     m.choose();
-    T(m.view().selected==6 && m.view().values[6]=="2305 MiB"); m.choose();
+    T(m.view().stepper && m.view().value=="2305 MiB");
     m.type("4097");
     m.choose();
-    T(!m.editing() && disk["youtube_cache_mb"] == "4097");
-    m.choose(); m.choose(); m.type("3000"); m.back(); // cancel exact entry
-    T(!m.editing() && m.view().rows.size()==7 && m.view().selected==6 && disk["youtube_cache_mb"]=="4097");
-    T(focus_row(m,"Off")); m.choose(); T(disk["youtube_cache_mb"]=="0");
+    T(!m.editing() && disk["jellyfin_cache_mb"] == "4097");
+    m.choose(); m.type("3000"); m.back(); // cancel exact entry
+    T(!m.editing() && m.view().rows.at(m.view().selected-m.view().first)=="Jellyfin cache size" &&
+      disk["jellyfin_cache_mb"]=="4097");
     m.back(); // Advanced categories
     T(m.view().title=="Advanced settings"); // hub is already a regular tab
     T(select_category(m,"World radios"));
@@ -450,13 +433,13 @@ static int settings_flow() {
     T(focus_row(m, "Keyboard"));
     m.back();
     T(m.view().title == "Controls" && m.view().selected == pos);
-    T(select_category(m,"Wheel & appearance"));
-    T(focus_row(m, "Station name"));
+    T(select_category(m,"Music sources"));
+    T(focus_row(m, "Jellyfin server"));
     m.choose();
     m.type("FM\xc3\xa9");
     m.erase();
     m.choose();
-    T(disk["station_name"] == "FM");
+    T(disk["jellyfin_server"] == "FM");
     m.choose();
     T(focus_row(m, "On-screen keyboard"));
     m.change(-1); // Space -> Backspace
@@ -464,11 +447,9 @@ static int settings_flow() {
     T(painted("F"));
     m.change(-1); // Backspace -> Clear
     m.choose();
-    T(focus_row(m, "Save"));
-    m.choose();
-    T(m.editing() && !m.message.empty() && disk["station_name"] == "FM");
+    T(focus_row(m, "Save") && m.editing() && painted("(empty)"));
     m.back(); // Esc / Circle or right-click discards the unsaved draft
-    T(!m.editing() && disk["station_name"] == "FM");
+    T(!m.editing() && disk["jellyfin_server"] == "FM");
     m.choose();
     T(focus_row(m, "Paste text"));
     m.choose();
@@ -478,7 +459,7 @@ static int settings_flow() {
     T(painted("Text from clipboardA"));
     T(focus_row(m, "Save"));
     m.choose();
-    T(!m.editing() && disk["station_name"] == "Text from clipboardA");
+    T(!m.editing() && disk["jellyfin_server"] == "Text from clipboardA");
     std::cout << "Settings UX: visible values, toggles, choice picker, exact entry, non-percent steppers, text entry, "
                  "shortcut capture/reset/unassign, restart feedback, position, cancel and failed-save retry passed.\n";
     return 0;
@@ -534,13 +515,15 @@ static int setting_description_flow() {
     T(m.view().defaults=="Default: Unassigned.");
 
     T(browse("Music sources", true));
-    T(focus_row(m, "YouTube cache size"));
-    T(draws("Set how much disk space YouTube can use to save music."));
+    T(focus_row(m, "Jellyfin cache size"));
+    T(draws("Songs are downloaded as they come up and kept in cache\\jellyfin."));
+    T(m.view().defaults=="Default: 2048 MiB.");
     m.choose();
-    T(!m.view().stepper && m.view().defaults=="Default: 2 GiB.");
-    T(focus_row(m,"Custom...")); m.choose();
-    T(m.view().stepper && draws("Set how much disk space YouTube can use to save music."));
-    T(m.view().defaults=="Default: 2048 MiB." && m.view().note.find("Set to 0")!=std::string::npos);
+    T(m.view().stepper && draws("Songs are downloaded as they come up and kept in cache\\jellyfin."));
+    T(m.view().defaults=="Default: 2048 MiB." && m.view().note.find("most that folder")!=std::string::npos);
+    T(browse("Music sources"));
+    T(focus_row(m, "Jellyfin libraries") && m.view().defaults=="Default: All.");
+    T(draws("Which Jellyfin music libraries to use, by name. Empty: all of them."));
     std::cout << "Setting descriptions, documented calibration and defaults render on focus and during editing.\n";
     return 0;
 }
@@ -720,14 +703,12 @@ template<class MenuType> static int stock_exit_flow() {
 static int organized_settings_flow() {
     Menu m;
     AudioPath audio = AudioPath::game;
-    bool spotify_capture_failed = false;
     std::map<std::string, std::string> disk{
-        {"level_songs", "1"}, {"wheel_volume", "1"}, {"spotify", "1"}, {"spotify_player", "app"},
+        {"level_songs", "1"}, {"wheel_volume", "1"}, {"jellyfin", "1"},
         {"key_next_track", "F4"}, {"pad_next_track", "R1+CROSS"}, {"silence_clone", "0"},
         {"outside_range", "63"}, {"unknown", "keep"}
     };
     m.act.audio = [&] { return audio; };
-    m.act.spotify_capture_failed = [&] { return spotify_capture_failed; };
     m.act.load = [&](auto &v){ v = disk; return true; };
     m.act.save = [&](const Field &f, const std::string &before, const std::string &after) -> std::string {
         if (f.tier == Tier::ini || before != (disk.count(f.key) ? disk.at(f.key) : f.def))
@@ -748,7 +729,7 @@ static int organized_settings_flow() {
 
     T(browse(false, "Controls"));
     for (const char *label : {"Play / pause", "Next track", "Previous track",
-                              "Volume up", "Volume down", "Next source", "Previous source"})
+                              "Volume up", "Volume down", "Next station", "Previous station"})
         T(focus_row(m, label));
     T(!focus_row(m, field("key_next_track")->label) && !focus_row(m, field("pad_next_track")->label));
     T(focus_row(m, "Next track"));
@@ -783,32 +764,19 @@ static int organized_settings_flow() {
     T(!focus_row(m, field("level_mode")->label));
     T(!focus_row(m, field("level_target")->label));
 
+    // The Jellyfin rows follow its switch; with it off, Advanced has nothing left under Music sources.
     T(browse(true, "Music sources"));
-    T(focus_row(m, field("spotify_player")->label));
-    T(focus_row(m, field("spotify_launch")->label));
-    T(focus_row(m, field("spotify_boost")->label));
-    spotify_capture_failed = true;
-    // A runtime failure must not move focus from Boost onto a different action.
-    T(m.view().rows.at(m.view().selected - m.view().first) == field("spotify_boost")->label);
-    T(browse(true, "Music sources"));
-    T(!focus_row(m, field("spotify_boost")->label));
-    spotify_capture_failed = false;
-    T(browse(true, "Music sources"));
-    T(focus_row(m, field("spotify_boost")->label));
-    disk["spotify_player"]="browser";
-    T(browse(true, "Music sources"));
-    T(!focus_row(m, field("spotify_boost")->label));
-    T(!focus_row(m, field("spotify_launch")->label));
-    disk["spotify_player"]="app";
+    for (const char *key : {"jellyfin_api_key", "jellyfin_max_bitrate", "jellyfin_cache_mb"})
+        T(focus_row(m, field(key)->label));
     T(browse(false, "Music sources"));
-    T(focus_row(m, field("spotify")->label)); m.choose();
-    T(disk.at("spotify") == "0");
-    T(browse(true, "Music sources"));
-    T(!focus_row(m, field("spotify_player")->label));
-    T(!focus_row(m, field("spotify_launch")->label));
-    T(!focus_row(m, field("spotify_boost")->label));
-    T(focus_row(m, field("youtube_cache_mb")->label));
-    disk["spotify"]="1";
+    T(focus_row(m, field("jellyfin_library_source")->label));
+    T(focus_row(m, field("jellyfin")->label)); m.choose();
+    T(disk.at("jellyfin") == "0");
+    for (const char *key : {"jellyfin_server", "jellyfin_username", "jellyfin_password", "jellyfin_library_source"})
+        T(!focus_row(m, field(key)->label));
+    T(focus_row(m, "Local Files") && focus_row(m, field("remember_position")->label));
+    T(!browse(true, "Music sources"));
+    disk["jellyfin"]="1";
     disk["level_songs"]="1";
 
     for (auto path : {AudioPath::game, AudioPath::fallback, AudioPath::compatibility, AudioPath::starting}) {
@@ -820,13 +788,13 @@ static int organized_settings_flow() {
                     if (f.tier == Tier::ini)
                         T(!focus_row(m, f.label));
                 if (path != AudioPath::game) {
-                    for (const char *key : {"world_genre", "world_share", "music_boost", "spotify_boost"})
+                    for (const char *key : {"world_genre", "world_share", "music_boost"})
                         T(!focus_row(m, field(key)->label));
                 }
             }
     }
     T(disk.at("silence_clone") == "0" && disk.at("outside_range") == "63" && disk.at("unknown") == "keep");
-    std::cout << "Organized settings: INI-only isolation, stacked categories, conditional audio/source controls, "
+    std::cout << "Organized settings: INI-only isolation, stacked categories, conditional audio/Jellyfin controls, "
                  "and independent keyboard/controller rebinding passed.\n";
     return 0;
 }

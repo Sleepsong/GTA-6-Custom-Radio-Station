@@ -1,8 +1,9 @@
-// jellyfin.hpp  --  music from a Jellyfin server on the Custom station (no game code here).
+// jellyfin.hpp  --  music from a Jellyfin server for the stations (no game code here).
 //
-// The server's whole music library, a shuffled selection of it and its music playlists become music sources
-// on Custom. Their songs are downloaded as they come up into cache\jellyfin and play like local files (see
-// server_music.hpp). Songs in a format the mod can't decode are converted to MP3 by the server.
+// The server's whole music library (with each song's artists, album and genres) and the playlists the station
+// files name are read; each station then takes the songs its filters match. Songs are downloaded as they come
+// up into cache\jellyfin and play like local files (see server_music.hpp). Songs in a format the mod can't
+// decode are converted to MP3 by the server.
 #pragma once
 
 #include <functional>
@@ -21,8 +22,10 @@ struct JellyfinConfig {
     std::string username;   // none of these three is ever written to the log
     std::string password;   // may be empty: Jellyfin users can have no password
     std::string api_key;    // instead of the password (Dashboard > API Keys); username still picks the user
-    bool library = true;    // a source with all the music
-    bool shuffle = true;    // a source with a random selection
+    std::vector<std::string> libraries;   // library_source: the music libraries to read, by name (empty = all of them)
+    // Old jellyfin.ini keys, kept for jellyfin_sources (the tests): the plugin asks for what the station files name.
+    bool library = true;    // a list with all the music
+    bool shuffle = true;    // a list with a random selection
     std::vector<std::string> playlists = {"*"};   // by name; "*" = every music playlist
     int max_bitrate = 0;    // kbit/s; songs above it are converted to MP3 (0 = as they are on the server)
     int cache_mb = 2048;    // song cache size limit
@@ -46,10 +49,10 @@ std::vector<JellyfinSource> jellyfin_sources(const JellyfinConfig& cfg);
 // renamed ("playlist:<the server's id>"). An empty list = there's nothing to play, or the server refused the
 // login.
 void jellyfin_start(LogFn log, const JellyfinConfig& cfg, std::vector<JellyfinSource> wanted,
-                    std::function<void(int, std::string, std::vector<YtTrack>, std::string)> on_list);
+                    std::function<void(int, std::string, std::vector<Track>, std::string)> on_list);
 void jellyfin_stop();
 
-// Jellyfin songs share YouTube's track list type; their ids start with "jellyfin-".
+// The song cache of Jellyfin songs; their ids start with "jellyfin-".
 SongCache& jellyfin_songs();
 
 // The Authorization header every request carries (token empty before the login).
@@ -60,8 +63,8 @@ std::string jellyfin_authorization(const std::string& device_id, const std::stri
 std::string jellyfin_status();
 
 // The in-game settings' view of jellyfin.ini. Their keys are "jellyfin" (enabled=), "jellyfin_server",
-// "jellyfin_username", "jellyfin_password", "jellyfin_api_key", "jellyfin_library", "jellyfin_shuffle",
-// "jellyfin_playlists" (1 = every music playlist, playlist=*), "jellyfin_max_bitrate" and "jellyfin_cache_mb".
+// "jellyfin_username", "jellyfin_password", "jellyfin_api_key", "jellyfin_library_source" (library_source=),
+// "jellyfin_max_bitrate" and "jellyfin_cache_mb".
 // jellyfin_menu_values: the values the plugin goes by, as the settings show them; a key the file leaves out
 // is left out. jellyfin_menu_edit: the file with one of them changed, its other lines kept as they are.
 std::map<std::string, std::string> jellyfin_menu_values(const std::string& ini);

@@ -43,12 +43,11 @@ private:
         LocalMove move;
         void cancel(){move={};}
         void load(Entries entries);
-    } files,links;
+    } files;
     std::vector<NativeRow> rows;
     std::array<std::vector<const Field*>,6> pages;
     enum class Page { root, library, item, remove, value };
     Page page=Page::root;
-    bool youtube=false;
     std::string return_id,focus_id;
     unsigned roots=0;
     void navigate(Page,std::string focus={});
@@ -63,8 +62,8 @@ private:
     void draft_event(const std::string&,int);
     void action(std::string,std::string,std::string,std::string,bool=true);
     uint32_t edit_token=1;
-    uint64_t status_due=0,jellyfin_due=0;
-    std::string status,feedback,jellyfin_seen;
+    uint64_t jellyfin_due=0;
+    std::string feedback,jellyfin_seen;
     int current_tab=-1;
     int picker=0;
     bool fine=false,review=false;

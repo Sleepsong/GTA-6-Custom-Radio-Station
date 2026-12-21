@@ -1,22 +1,20 @@
-// logo_off.hpp  --  a second logo for Custom on the radio wheel while Custom isn't the station that plays.
+// station_logos.hpp  --  each station's logo on the radio wheel, through VISE's pictures.
 //
-// Put "<logo>-off.png" beside Custom's logo (logo-off.png for logo.png) and the wheel shows it while the radio is
-// off or on another station, e.g. a "not connected" look; Custom's own logo comes back when you tune in.
+// A station with an icon (icon= in its file, or a picture named like the file) gets a wheel record whose texture
+// is a name of ours, gta6cr/station_<n>, hashed the way the game keys its UI textures. VISE's game UI answers that
+// asset id with a picture of ours (picture_load + picture_bind, VISE 0.4 and later; it does this for phone icons
+// and radio tiles). Stations without an icon show the default logo: Thrillbilly Mud Club Radio's logo slot
+// (radio_mudclub), which shows custom_logo= from radio.ini (or the bundled CUSTOM artwork) the same way.
 //
-// Custom's logo is the logo of Thrillbilly Mud Club Radio, a hidden station (custom_logo.hpp). The wheel asks
-// the game's UI for that picture by its asset id, the texture name radio_mudclub hashed. VISE's game UI can
-// answer an asset id with a picture of ours (picture_load + picture_bind, VISE 0.4 and later; it does this for
-// phone icons and radio tiles): while Custom isn't tuned in, the off picture answers it; otherwise the game's own
-// answer, Custom's logo, comes back.
-//
-// VISE loads pictures only from its scripts folder: a square JPEG copy of the off picture (cut from its middle,
-// so one that isn't 1:1 isn't squeezed) is put into scripts\gta6-custom-radio-logo while it is shown, and
-// deleted after.
+// VISE loads pictures only from its scripts folder: a square JPEG copy of each picture (cut from its middle, so one
+// that isn't 1:1 isn't squeezed) is put into scripts\gta6-custom-radio-logo while the game runs.
+// VISE keeps 16 pictures for all its scripts: the default logo and one per station with an icon take one each.
 #pragma once
 
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fm {
 
@@ -64,25 +62,25 @@ constexpr uint64_t ui_texture_key(std::string_view name)
 // The keys VISE's documentation gives, and radio_mudclub as it is in the game's ttdb_ui.ttpf (1.0.2.1).
 static_assert(ui_texture_key("loading_screen_01") == 0x4139DEC467B6636Bull);
 static_assert(ui_texture_key("radio_mudclub") == 0x4565E7460CD71E92ull);
-// radio_mudclub: Custom's logo on the wheel.
+// radio_mudclub: the default logo on the wheel.
 constexpr uint64_t kCustomLogoAsset = ui_texture_key("radio_mudclub");
 
-// "<logo>-off.png" beside the logo file, or "" when there is none.
-std::wstring logo_off_file(const std::wstring& logo);
+// The texture name of station `slot`'s own logo (slot from 0): "gta6cr/station_1" ... "gta6cr/station_12".
+uint64_t station_logo_asset(int slot);
 
 // VISE's scripts folder, the only place its overlay reads fonts and pictures from. "" without VISE.
 std::wstring vise_scripts_folder();
 
-// Once, at the start (any thread): the off picture, and where VISE is (the folder of vise_core.dll; its scripts
-// folder from vise.ini).
-// Custom's logo (empty: the CUSTOM artwork) and the optional off logo through VISE's pictures (VISE 0.4+).
-// False when this VISE has no game UI pictures; logo_pictures_failed() turns true when it can't use them later.
-bool logo_pictures_start(LogFn log, const std::wstring& logo, const std::wstring& off);
-bool logo_pictures_failed();
-// From the game's script thread, every tick: whether the off picture should show now. Does nothing until VISE's
-// game UI is there; checks 4 times a second.
-void logo_off_tick(double dt, bool off);
-// At the end: gives the logo back to the game (best effort: VISE takes pictures back only on the script thread).
-void logo_off_stop();
+// Once, at the start: the default logo (empty: the CUSTOM artwork) and each station's icon (icons[i] for the
+// station in slot i; empty: it shows the default logo). False when this VISE has no game UI pictures at all.
+// The stations whose icon VISE will show get their wheel record's texture set (wheel_set_logo) right away.
+bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons);
+// VISE can't show the default logo: the plugin's own logo hook (custom_logo.hpp) takes over.
+bool station_logos_failed();
+// From the game's script thread, every tick: loads the pictures once VISE's game UI is there (checks 4 times
+// a second). A station whose picture can't be shown goes back to the default logo.
+void station_logos_tick(double dt);
+// At the end: gives the logos back to the game (best effort: VISE takes pictures back only on the script thread).
+void station_logos_stop();
 
 } // namespace fm

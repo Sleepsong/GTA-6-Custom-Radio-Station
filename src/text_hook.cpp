@@ -8,8 +8,8 @@
 //              (swiss table: 16-byte groups, entries {u32 hash, ..., object* at +8}); one caller.
 //
 // The PS5 mod hooked text lookup for the borrowed label and rewrote the string. Here 0x4FFE10 is
-// hooked instead: a NEW label (kCustomLabel) returns a private copy of a real text object whose
-// string pointer points at the user's name. Every other label goes straight to the original
+// hooked instead: NEW labels (one per station, custom_slot_hash) return private copies of a real text
+// object whose string pointers point at the stations' names. Every other label goes straight to the original
 // function, so no station's text is modified.
 
 #include "text_hook.hpp"
@@ -18,6 +18,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -32,19 +33,22 @@ constexpr uint8_t kPrologue[14] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xC8, 0xF
 using DictLookupFn = void*(__fastcall*)(uint32_t dict, uint32_t hash);
 DictLookupFn g_orig = nullptr;
 std::atomic<void*> g_template{nullptr};   // a real text object (for the template label)
-std::atomic<void*> g_fake{nullptr};       // our object for kCustomLabel
+std::atomic<void*> g_fake{nullptr};       // the first station's name object (set once all are built)
 uint32_t g_template_label = 0;
-// g_mem layout: +0x000 Custom's name object, +0x020 song title object, +0x030 artist object,
-// +0x400 / +0x800 name buffers, +0x1000 trampoline, +0x2000 / +0x2400 title buffers,
-// +0x2800 / +0x2C00 artist buffers. Each text object is {vtable, text pointer}; the pointer is
-// switched between its two buffers so a reader on another thread never sees half-written text.
+// g_mem layout: +0x000 + 0x10*i station i's name object, +0x100 song title object, +0x110 artist object,
+// +0x1000 trampoline, +0x2000 / +0x2400 title buffers, +0x2800 / +0x2C00 artist buffers, and from +0x4000
+// two 0x400-byte name buffers per station (0x800 each). Each text object is {vtable, text pointer}; the
+// pointer is switched between its two buffers so a reader on another thread never sees half-written text.
 uint8_t* g_mem = nullptr;
 bool g_installed = false;
 int g_kind = 0;                           // 1 = UTF-8, 2 = UTF-16 (as the template uses)
-int g_active = 0;                         // which name buffer the fake object points at
+std::atomic<int> g_names{0};              // stations with a name object (0 until text_hook_build)
+int g_active[kMaxCustomSlots] = {};       // which name buffer each name object points at
 
-constexpr size_t kMemSize = 0x4000;
-constexpr size_t kNameBuf[2] = {0x400, 0x800};   // two 0x400-byte buffers (trampoline is at +0x1000)
+constexpr size_t kMemSize = 0x4000 + 0x800 * kMaxCustomSlots;
+size_t name_obj(int i) { return 0x10 * (size_t)i; }
+size_t name_buf(int i, int which) { return 0x4000 + 0x800 * (size_t)i + 0x400 * (size_t)which; }
+static_assert(0x10 * kMaxCustomSlots <= 0x100, "name objects fit before the song objects");
 
 // The wheel's song lines: labels joaat("<id>S") / joaat("<id>A") for a made-up text id that changes
 // with every song (so the wheel never keeps stale text). 0 = no label.
@@ -55,7 +59,7 @@ struct SongText {
     int active;
     std::atomic<uint32_t> label;
 };
-SongText g_song[2] = {{0x20, {0x2000, 0x2400}, 0, {0}}, {0x30, {0x2800, 0x2C00}, 0, {0}}};   // title, artist
+SongText g_song[2] = {{0x100, {0x2000, 0x2400}, 0, {0}}, {0x110, {0x2800, 0x2C00}, 0, {0}}};   // title, artist
 std::atomic<bool> g_song_ready{false};
 uint32_t g_song_n = 0;
 
@@ -102,9 +106,9 @@ void* __fastcall detour(uint32_t dict, uint32_t hash)
         if (!seen && n < kDicts) { g_dicts[n].store(dict, std::memory_order_relaxed); g_ndicts.store(n + 1, std::memory_order_release); }
     }
     if (hash == kWheelOpenLabel) g_open_ms.store(GetTickCount64(), std::memory_order_relaxed);
-    if (hash == kCustomLabel) {
-        if (void* f = g_fake.load()) return f;
-    }
+    if (const int slot = custom_slot_of(hash); slot >= 0 && g_fake.load(std::memory_order_acquire) &&
+                                               slot < g_names.load(std::memory_order_acquire))
+        return g_mem + name_obj(slot);
     if (g_song_ready.load(std::memory_order_acquire)) {
         for (const SongText& s : g_song) {
             if (hash && hash == s.label.load(std::memory_order_acquire)) return g_mem + s.obj;
@@ -267,7 +271,7 @@ bool text_hook_install(LogFn L, uint32_t template_label)
     DWORD tmp;
     VirtualProtect(target, 14, old, &tmp);
     g_installed = true;
-    L("text: hooked dictionary lookup at game+%X; Custom label %08X", (unsigned)kDictLookupRva, kCustomLabel);
+    L("text: hooked dictionary lookup at game+%X; first station label %08X", (unsigned)kDictLookupRva, kCustomLabel);
     return true;
 }
 
@@ -277,13 +281,14 @@ void text_hook_disable()
 {
     g_song_ready = false;
     g_fake = nullptr;
+    g_names = 0;
 }
 
-bool text_hook_build(LogFn L, const std::string& name)
+bool text_hook_build(LogFn L, const std::vector<std::string>& names)
 {
     if (g_fake.load()) return true;
     const uintptr_t t = (uintptr_t)g_template.load();
-    if (!t || name.empty()) return false;
+    if (!t || names.empty()) return false;
     uint8_t obj[0x100] = {};
     if (!rd(t, obj, sizeof obj)) { L("text: template object unreadable"); return false; }
     for (int off = 0; off < 0x40; off += 16) {
@@ -303,14 +308,18 @@ bool text_hook_build(LogFn L, const std::string& name)
     if (!kind) { L("text: template +8 is not text; using fallback name"); return false; }
     L("text: template text at +%02X (%s): \"%s\"", field, kind == 1 ? "UTF-8" : "UTF-16", preview);
 
-    uint8_t* fake = g_mem;
     memset(g_mem, 0, 0x1000);
-    memcpy(fake, obj, 0x10);   // vtable + text pointer only
+    memset(g_mem + 0x4000, 0, kMemSize - 0x4000);
     g_kind = kind;
-    g_active = 0;
-    if (!write_text(g_mem + kNameBuf[0], name)) return false;
-    const uint64_t sp = (uint64_t)(uintptr_t)(g_mem + kNameBuf[0]);
-    memcpy(fake + field, &sp, 8);
+    const int n = (int)std::min<size_t>(names.size(), kMaxCustomSlots);
+    for (int i = 0; i < n; ++i) {
+        uint8_t* o = g_mem + name_obj(i);
+        memcpy(o, obj, 0x10);   // vtable + text pointer only
+        g_active[i] = 0;
+        if (!write_text(g_mem + name_buf(i, 0), names[i].empty() ? std::string("Custom") : names[i])) return false;
+        const uint64_t sp = (uint64_t)(uintptr_t)(g_mem + name_buf(i, 0));
+        memcpy(o + field, &sp, 8);
+    }
     // The song title / artist objects: same model, each pointing at its first (empty) buffer.
     for (SongText& s : g_song) {
         memcpy(g_mem + s.obj, obj, 0x10);
@@ -321,20 +330,23 @@ bool text_hook_build(LogFn L, const std::string& name)
         s.label = 0;
     }
     g_song_ready.store(true, std::memory_order_release);
-    g_fake = fake;
-    L("text: Custom label %08X now reads \"%s\"", kCustomLabel, name.c_str());
+    g_names.store(n, std::memory_order_release);
+    g_fake.store(g_mem + name_obj(0), std::memory_order_release);
+    for (int i = 0; i < n; ++i)
+        L("text: station %d label %08X now reads \"%s\"", i + 1, custom_slot_hash(i), names[i].c_str());
     return true;
 }
 
-bool text_hook_set(const std::string& text)
+bool text_hook_set(int slot, const std::string& text)
 {
-    if (!g_fake.load() || !g_kind || text.empty()) return false;
+    if (!g_fake.load() || !g_kind || text.empty() || slot < 0 || slot >= g_names.load()) return false;
     // Fill the buffer the game is NOT reading, then switch the text pointer in one aligned
     // 8-byte store, so a lookup on another thread sees either the old or the new name.
-    const int next = g_active ^ 1;
-    if (!write_text(g_mem + kNameBuf[next], text)) return false;
-    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_mem + 8), (LONG64)(uintptr_t)(g_mem + kNameBuf[next]));
-    g_active = next;
+    const int next = g_active[slot] ^ 1;
+    if (!write_text(g_mem + name_buf(slot, next), text)) return false;
+    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(g_mem + name_obj(slot) + 8),
+                          (LONG64)(uintptr_t)(g_mem + name_buf(slot, next)));
+    g_active[slot] = next;
     return true;
 }
 

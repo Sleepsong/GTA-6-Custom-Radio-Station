@@ -1,4 +1,4 @@
-// server_music.hpp  --  what the music servers (Plex, Subsonic, Jellyfin) have in common (no game code here).
+// server_music.hpp  --  HTTP and the song cache for the Jellyfin server (no game code here).
 //
 // Songs on a server are downloaded as they come up (the playing one and the next) into a cache folder of
 // that server and play like local files: same decoders, same loudness evening-out, same sound through the
@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-#include "youtube.hpp"   // YtTrack, LogFn
+#include "track.hpp"   // Track, LogFn
 
 namespace fm {
 
@@ -48,7 +48,7 @@ std::string file_head(const std::wstring& file, size_t bytes = 4096);
 
 } // namespace server
 
-// A server's song cache and the thread that fills it. Song ids are the cache's prefix ("plex-") and a name
+// A server's song cache and the thread that fills it. Song ids are the cache's prefix ("jellyfin-") and a name
 // that is safe as a file name.
 class SongCache {
 public:
@@ -86,7 +86,13 @@ private:
     std::set<std::string> failed_;
 };
 
-// The cache of the server a song comes from; nullptr = not from a server (YouTube).
+// The cache of the server a song comes from; nullptr = not from a server (a local file).
 SongCache* server_songs(const std::string& id);
+// A server song: its downloaded file, if it is in the cache already.
+bool song_cached(const std::string& id, std::wstring& path);
+// A server song: being downloaded, or waiting its turn to be.
+bool song_downloading(const std::string& id);
+// Server songs to download next (the playing one first); ids of local songs are ignored.
+void song_prefetch(const std::vector<std::string>& ids);
 
 } // namespace fm

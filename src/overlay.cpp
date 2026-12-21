@@ -7,7 +7,7 @@
 #include "overlay.hpp"
 #include "radio_hud.hpp"
 #include "hud_font.hpp"
-#include "logo_off.hpp"
+#include "station_logos.hpp"
 #include "menu_stock_assets.hpp"
 
 #include <windows.h>

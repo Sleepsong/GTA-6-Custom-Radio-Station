@@ -1,5 +1,25 @@
-GTA6 Custom Radio adds your own **Custom** station to GTA VI's radio wheel (PC, game version 1.0.2.1, VISE).
-Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTube Music playlists, SoundCloud links, your Plex, Subsonic or Jellyfin server, Spotify, Apple Music or TIDAL on it.
+GTA6 Custom Radio, Stations edition, puts your own radio stations on GTA VI's radio wheel, up to 12, each with its own name and logo (PC, game version 1.0.2.1, VISE).
+Each station is a file that picks its songs by title, artist, album, genre, folder or Jellyfin playlist, from your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA) and your Jellyfin server.
+
+### New in 2.0.0 (Stations edition)
+
+A fork of GTA6 Custom Radio 1.9.5. **Built for VISE 0.9.1.** Still runs on VISE 0.4.0 and newer.
+
+**New**
+
+- **Your own stations, each on the radio wheel.** Every `.ini` file in the new `stations` folder is one station with its own slot on the wheel, up to 12. Choose its songs by `title`, `artist`, `album` and `genre` (with `exclude_` keys to take songs off again), by `folder` of your music folder, or by Jellyfin playlist. The first start writes `Custom.ini` (all your music) and four switched-off examples to copy.
+- **A logo for each station.** Put a picture named like the station file next to it (`Rock Radio.png` for `Rock Radio.ini`), or name one with `icon =`. Stations without one show `logo.png` or the CUSTOM artwork. Needs VISE 0.4 or later.
+- **Jellyfin libraries** (`library_source`): choose which of your Jellyfin libraries to take music from, in **Sources → Jellyfin libraries** or `jellyfin.ini`. Empty takes all of them. A station can narrow it with its own `library_source =`.
+- New songs in the music folder join the stations they match within a few seconds. A station whose song list changes carries on after the song that's playing.
+
+**Taken out:** YouTube and YouTube Music, SoundCloud, Spotify, Apple Music, TIDAL, Plex, Subsonic and internet radio, with their settings. Jellyfin's old `library`, `shuffle` and `playlist` keys are replaced by the station files. **Appearance → Station name** is gone: each station's file has its `name`.
+
+**Not tested in the game yet:** several stations on the wheel and their logos are new. If the wheel misbehaves, `radio.log` has `wheel:` lines; try fewer stations.
+
+**Installing:** this edition has no release of its own. Download the `GTA6-Custom-Radio` ZIP from a green build of the `multi-station` branch, extract it, and run `Install-GTA6-Custom-Radio.cmd` **from the extracted folder** (on its own, the installer installs the original mod). Choose **[1] Install / Update**. Your music, `radio.ini` and `jellyfin.ini` stay in place. [Installation guide](https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/multi-station/README.md#install-or-update)
+
+<details>
+<summary>Previous release (1.9.5)</summary>
 
 ### New in 1.9.5
 
@@ -10,6 +30,8 @@ Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTu
 - **Jellyfin in the game's settings**: **Sources** has a Jellyfin section with an on / off switch, the server, username and password, and Library, Shuffle and Playlists. The API key, bitrate limit and cache size are under **Advanced → Jellyfin**. The password and API key show as stars. The Jellyfin switch shows whether the mod connected and how many sources it added, or what went wrong. The settings are still kept in `jellyfin.ini`, and the menu leaves your other lines in it alone. Changes take effect after a restart.
 
 **Updating:** Close the game and run this release's installer (just `Install-GTA6-Custom-Radio.cmd` is enough: it downloads the newest version). Choose **[1] Install / Update**. If you already have **VISE 0.4.0 or newer**, choose **[2] Custom Radio only** at the VISE prompt, or **[1]** to update VISE to 0.9.1 too. Your music, settings, links and `jellyfin.ini` stay in place. [Installation guide](https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/v1.9.5/README.md#install-or-update)
+
+</details>
 
 <details>
 <summary>Previous release (1.9.4)</summary>

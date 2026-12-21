@@ -1,8 +1,8 @@
-# Custom Radio v1.7.3 settings
+# Custom Radio settings (Stations edition)
 
 Open **Pause → Custom Radio Settings**, then highlight a setting to see what it does and its factory default. Defaults below use the INI representation, not your saved values. The same help stays visible while you edit.
 
-Switches save when flipped, list sliders save when you release them or stop adjusting, and choosing an option saves that choice. Text, recorded shortcuts and exact numeric edits use **Save**; backing out discards the draft. Type or paste a **Station name**. Backspace deletes, Enter saves, Esc cancels. The logo filename is INI-only and loads at startup. Switching apps keeps your page and unsaved text; come back to the game to continue.
+Switches save when flipped, list sliders save when you release them or stop adjusting, and choosing an option saves that choice. Text, recorded shortcuts and exact numeric edits use **Save**; backing out discards the draft. Type or paste text such as the **Jellyfin server**. Backspace deletes, Enter saves, Esc cancels. The logo filename is INI-only and loads at startup. Station names, logos and songs aren't settings: each station is a file in the `stations` folder, see [Stations](README.md#stations). Switching apps keeps your page and unsaved text; come back to the game to continue.
 
 **Restore default** resets the selected option immediately. **Restore all** resets just the current tab in one save. If a changed setting conflicts with a file edit, nothing is reset.
 
@@ -17,13 +17,13 @@ Own-player settings apply only when the mod plays audio itself. When game audio 
 | --- | --- | --- | --- |
 | `volume` | Settings | `90` | Sets Custom Radio volume independently. With game audio, 90% Custom roughly matches built-in stations at 100%; track loudness can differ. |
 | `game_radio_volume` | Settings | `100` | Scales the built-in stations separately from Custom Radio. 100% leaves their level unchanged. The game's Media slider still applies, and the stock-volume adjustment needs its hook. |
-| `shuffle` | Settings | `1` | Shuffles local, YouTube, Plex, Subsonic and Jellyfin tracks. When Spotify is selected, the mod also asks its player to change shuffle. |
-| `remember_position` | Settings | `0` | After a restart, Custom starts on the song you were on, where you left it (music folder, YouTube / SoundCloud links, Plex, Subsonic, Jellyfin). Kept in `state.ini`. |
-| `repeat_count` | Settings | `1` | How many more times the song plays when you repeat it (hold `pad_wheel_hold_repeat`: R3 by default, X / Square with a controller preset; or press `key_repeat`, `[` with the keyboard preset). `0` repeats it until you repeat again or change the song. Works on local music, YouTube, Plex, and Spotify / Apple Music / TIDAL (the mod takes the app back to the start of the song just before it ends). |
-| `radio_clock` | Settings | `1` | Keeps track libraries moving while tuned away or out of range. It does not advance Spotify or live streams, or run while paused. |
+| `shuffle` | Settings | `1` | Shuffles the songs of every station whose file doesn't set its own `shuffle =`. |
+| `remember_position` | Settings | `0` | After a restart, your station starts on the song you were on, where you left it (music folder and Jellyfin). Kept in `state.ini`. |
+| `repeat_count` | Settings | `1` | How many more times the song plays when you repeat it (hold `pad_wheel_hold_repeat`: R3 by default, X / Square with a controller preset; or press `key_repeat`, `[` with the keyboard preset). `0` repeats it until you repeat again or change the song. Works on local music and Jellyfin. |
+| `radio_clock` | Settings | `1` | Keeps stations moving while tuned away or out of range. It doesn't run while paused. |
 | `pause_when_unfocused` | Settings | `0` | Pauses Custom when you switch to another app. The radio settings window still counts as part of the game. |
-| `level_songs` | Settings | `1` | Evens out local, YouTube, Plex, Subsonic and Jellyfin track loudness. Uses ReplayGain when present; otherwise the mod measures loudness in the background. Starts with the next track. |
-| `mode` | INI only | `wheel` | Choose Custom on the wheel, by shortcut, or when Radio Off is selected. `wheel` adds a station to the wheel; `hotkey` requires assigning a toggle shortcut first; `radio_off` plays Custom when you select Radio Off. |
+| `level_songs` | Settings | `1` | Evens out the loudness of local and Jellyfin songs. Uses ReplayGain when present; otherwise the mod measures loudness in the background. Starts with the next track. |
+| `mode` | INI only | `wheel` | Choose Custom on the wheel, by shortcut, or when Radio Off is selected. `wheel` puts each station on the wheel; `hotkey` requires assigning a toggle shortcut first; `radio_off` plays your stations when you select Radio Off. With `hotkey` and `radio_off` the station shortcuts switch between stations. |
 | `game_sound` | INI only | `1` | Uses the game's speakers and effects instead of the mod's own player. Requires wheel mode, the shipped audio index, and a working hook. |
 | `music_boost` | Advanced | `6` | Adds gain to Custom music played through the game. The slider runs from -12 to +18 dB (40% = 0 dB, 60% = +6 dB). The engine limits loud peaks. Opening Settings does not rewrite an older out-of-range INI value. |
 | `level_target` | Advanced | `-12` | Sets the loudness for leveled songs. A higher number is louder. The slider runs from -20 to -10 LUFS (80% = -12 LUFS). For example, -10 is louder than -16. Starts with the next track. |
@@ -38,7 +38,7 @@ Own-player settings apply only when the mod plays audio itself. When game audio 
 | Key | Where | Default | What it does |
 | --- | --- | --- | --- |
 | `world_genre` | Settings | `any` | Choose which world radios are allowed to pick Custom. **Any taste** uses the chance slider; **Off** prevents world radios from choosing Custom; **Specific genre** uses the game's taste matching. Fixed stations are not replaced by the chance slider. Requires game audio. Affects the next time a car or location chooses a station, not radios already playing. |
-| `world_share` | Settings | `10` | Chance an eligible world radio picks Custom in Any taste mode. This is a percentage of eligible picks, not a percentage of all nearby vehicles. Affects the next time a car or location chooses a station, not radios already playing. |
+| `world_share` | Settings | `10` | Chance an eligible world radio picks your first station (lowest `order`) in Any taste mode. This is a percentage of eligible picks, not a percentage of all nearby vehicles. Affects the next time a car or location chooses a station, not radios already playing. |
 | `car_share` / `place_share` | radio.ini only | Unset | With Any taste: separate chances (0-100) for cars and for places (shops, bars, clubs). Unset = `world_share`. |
 | `play_outside_car` | INI only | `1` | Keeps Custom audible after you exit the car in own-player mode. The car radio must stay on and tuned to Custom. |
 | `outside_range` | INI only | `35` | Controls how far Custom carries from your car in own-player mode. Range: 5-100 m. |
@@ -53,10 +53,9 @@ Own-player settings apply only when the mod plays audio itself. When game audio 
 
 | Key | Where | Default | What it does |
 | --- | --- | --- | --- |
-| `station_name` | Settings | `Custom` | Changes the name of Custom on the radio wheel. Requires the mod's custom station text. Reopen the radio wheel to see the new name. |
 | `custom_text` | INI only | `1` | Gives Custom its own name and song text on the radio wheel. |
 | `station_icon` | INI only | `-1` | Fallback game icon: -1 uses the hidden Thrillbilly slot, 0 the legacy icon and 1-22 a numbered station. The default CUSTOM artwork uses the hidden slot. |
-| `custom_logo` | INI only | `logo.png` | Your image in the radio folder takes priority. With no `logo.png`, the default and legacy slot use the CUSTOM image embedded in the plugin. Leave this setting empty for a game icon only. A `logo-off.png` (the logo's name with `-off`) beside it shows while Custom isn't the station that plays (VISE 0.4+). Loaded at startup. |
+| `custom_logo` | INI only | `logo.png` | Your image in the radio folder takes priority. With no `logo.png`, the default and legacy slot use the CUSTOM image embedded in the plugin. Leave this setting empty for a game icon only. It's the default logo: stations without a picture of their own show it. Loaded at startup. |
 | `song_lines` | Settings | `1` | Shows the song title and artist under the station name on the wheel. Requires custom station text. Reopen the wheel to see the change. |
 | `show_song` | INI only | `1` | Allows song information in the main label via the wheel text template. |
 | `wheel_text` | INI only | `"{station}"` | Formats the main wheel label with station name, song or artist. Use `{station}`, `{title}`, `{artist}`, `{song}` and `~n~` for a line break. |
@@ -116,14 +115,14 @@ The controller presets are built for the game's **press and hold D-pad Left** ra
 | Action on the open wheel or speaker screen | `xbox` | `dualsense` | `keyboard` |
 | :--- | :--- | :--- | :--- |
 | Next / previous song | Tap Menu / View | Tap Options / Create | `=` / `-` |
-| Next / previous source | Hold Menu / View (4 s) | Hold Options / Create (4 s) | `.` / `,` |
+| Next / previous station | Hold Menu / View (4 s) | Hold Options / Create (4 s) | `.` / `,` |
 | Volume up / down | Y / B | Triangle / Circle | `0` / `9` |
 | Seek forward / back | RT / LT | R2 / L2 | O / U (hold) |
 | Play / pause | Hold RS (2 s) | Hold R3 (2 s) | P |
 | Repeat song | Hold X (2 s) | Hold Square (2 s) | `[` |
 | Custom on/off, shuffle | Your own | Your own | Your own |
 
-The `keyboard` keys fit a 60% keyboard (no Pause, Home, End, Page or arrow keys) and stay clear of the Vodka runner's default keys; songs and sources follow GTA V's song and station keys. Repeat is on `[`, right of P (play / pause): it is on the base layer of every 60% board, needs no Fn, and no other preset key uses it. Each preset gives every action its own key or button; the only shared buttons are a song tap and the source hold on the same button. O / U are also Vodka's trigger-pressure keys, but only inside its detected minigames.
+The `keyboard` keys fit a 60% keyboard (no Pause, Home, End, Page or arrow keys) and stay clear of the Vodka runner's default keys; songs and stations follow GTA V's song and station keys. Repeat is on `[`, right of P (play / pause): it is on the base layer of every 60% board, needs no Fn, and no other preset key uses it. Each preset gives every action its own key or button; the only shared buttons are a song tap and the source hold on the same button. O / U are also Vodka's trigger-pressure keys, but only inside its detected minigames.
 
 `auto` has the `keyboard` column and the controller column at the same time. Xbox and DualSense use the same physical buttons, so `auto` works with either; the names on screen follow the controller you pressed last.
 
@@ -139,24 +138,24 @@ If the game is set to open the radio wheel with a single **press** of D-pad Left
 | --- | --- | --- | --- |
 | `controls_preset` | Settings | `custom` | Takes every shortcut from the `auto` (Automatic), `xbox`, `dualsense` or `keyboard` preset. `custom` uses the bindings below. Restart the game after changing it. |
 | `key_toggle` | Settings | Unassigned | Optional in wheel mode. LarpCity uses F8 for vehicle camera auto-centering. |
-| `key_pause` | Settings | `PAUSE` | Pauses or resumes the current Custom source. |
-| `key_next_track` | Settings | `END` | Skips to the next track in the current source. |
-| `key_prev_track` | Settings | `HOME` | Plays the previous track in the current source. |
+| `key_pause` | Settings | `PAUSE` | Pauses or resumes your station. |
+| `key_next_track` | Settings | `END` | Skips to the next song on the station. |
+| `key_prev_track` | Settings | `HOME` | Plays the previous song on the station. |
 | `key_vol_up` | Settings | `=` | Raises Custom volume by five points without opening the wheel. |
 | `key_vol_down` | Settings | `-` | Lowers Custom volume by five points without opening the wheel. |
 | `pad_toggle` | Advanced | Unassigned | Turns Custom on or off in the car. |
-| `pad_pause` | Advanced | Unassigned | Pauses or resumes the current Custom source. |
-| `pad_next_track` | Advanced | Unassigned | Skips to the next track in the current source. |
-| `pad_prev_track` | Advanced | Unassigned | Plays the previous track in the current source. |
+| `pad_pause` | Advanced | Unassigned | Pauses or resumes your station. |
+| `pad_next_track` | Advanced | Unassigned | Skips to the next song on the station. |
+| `pad_prev_track` | Advanced | Unassigned | Plays the previous song on the station. |
 | `pad_vol_up` | Advanced | Unassigned | Raises Custom volume by five points without opening the wheel. |
 | `pad_vol_down` | Advanced | Unassigned | Lowers Custom volume by five points without opening the wheel. |
-| `pad_shuffle` | Advanced | Unassigned | Temporarily toggles shuffle; asks Spotify to change shuffle if selected. |
+| `pad_shuffle` | Advanced | Unassigned | Temporarily toggles shuffle. |
 | `pad_repeat` | Advanced | Unassigned | Repeats the song playing, or stops repeating it, at any time, e.g. `LB+DOWN`. Only used with `controls_preset=custom`; every other preset ignores it. On the same button as `pad_wheel_hold_repeat` (e.g. both `SQUARE`), a press repeats with the wheel closed and the hold does it on the open wheel, so one press never toggles twice. |
 | `pad_wheel_hold_repeat` | Settings | `RS` (R3) | Hold on the open wheel (for `repeat_hold_seconds`) to repeat the song playing; hold again to stop. If play / pause is on the same button, a press shorter than `repeat_hold_seconds` plays / pauses and the full hold repeats. The Xbox, PlayStation and Automatic presets set it to `X` / `SQUARE`, apart from play / pause on R3. |
 | `scrub_step_seconds` | Controls → Radio wheel | `5` | On the Custom wheel or speaker screen, use R2/RT to fast-forward or L2/LT to rewind. Full presses move 1 to 20 seconds per step; a light press moves one second. Hold to repeat. |
 | `key_scrub_fwd` | Settings | `O` | Hold to seek forward in one-second steps with the Custom radio wheel or speaker screen open. |
 | `key_scrub_back` | Settings | `U` | Hold to seek backward in one-second steps with the Custom radio wheel or speaker screen open. |
-| `key_shuffle` | Settings | Unassigned | Temporarily toggles shuffle; asks Spotify to change shuffle if selected. |
+| `key_shuffle` | Settings | Unassigned | Temporarily toggles shuffle. |
 | `key_repeat` | Advanced | Unassigned | Repeats the song playing, or stops repeating it. The Keyboard and Automatic presets set it to `[`; the Xbox and PlayStation presets leave it unassigned. |
 | `wheel_volume` | Settings | `1` | Use the volume buttons on the car wheel or a supported speaker screen. Custom and built-in stations have separate levels. Both levels save automatically and persist after restart. The optional anytime shortcuts are independent. |
 | `button_names` | Settings | `auto` | Controls labels in Settings, the radio wheel and supported speaker screens. Automatic follows the controller you pressed last and switches as soon as you use the other one; forcing a style does not change bindings. |
@@ -166,47 +165,25 @@ If the game is set to open the radio wheel with a single **press** of D-pad Left
 | `pad_wheel_next_track` | Settings | `UP` | Next song with Custom selected on the wheel or a supported speaker screen. |
 | `pad_wheel_prev_track` | Settings | `DOWN` | Previous song with Custom selected on the wheel or a supported speaker screen. |
 | `pad_wheel_pause` | Settings | Unassigned | Hold on the wheel or a supported speaker screen to pause or resume Custom. |
-| `pad_wheel_hold_next_source` | Settings | Unassigned | Hold on the wheel or speaker screen for the next source. Can share a button with `pad_wheel_next_track`: a tap then skips the song on release. |
-| `pad_wheel_hold_prev_source` | Settings | Unassigned | Hold on the wheel or speaker screen for the previous source. Can share a button with `pad_wheel_prev_track`. |
+| `pad_wheel_hold_next_source` | Settings | Unassigned | Hold on the wheel or speaker screen for the next station (with `mode=hotkey` or `radio_off`). Can share a button with `pad_wheel_next_track`: a tap then skips the song on release. |
+| `pad_wheel_hold_prev_source` | Settings | Unassigned | Hold on the wheel or speaker screen for the previous station (with `mode=hotkey` or `radio_off`). Can share a button with `pad_wheel_prev_track`. |
 | `pause_hold_seconds` | Settings | `2` | How long to hold `pad_wheel_pause`, 0-10 seconds. 0 acts on press. |
 | `repeat_hold_seconds` | Settings | `2` | How long to hold `pad_wheel_hold_repeat`, 0-10 seconds. 0 acts on press. Separate from play / pause, so each can have its own time. |
-| `source_hold_seconds` | Settings | `4` | How long to hold the source hold buttons, 0-10 seconds. 0 acts on press, and a song tap on the same button never fires. |
-| `pad_wheel_source` | Settings | `X` | Switches Custom's source from the wheel or a supported speaker. |
-| `pad_next_source` | Advanced | Unassigned | Cycles forward through Custom's available music sources. |
-| `pad_prev_source` | Advanced | Unassigned | Cycles backward through Custom's available music sources. |
-| `key_next_source` | Settings | `PGDN` | Cycles forward through Custom's available music sources. |
-| `key_prev_source` | Settings | `PGUP` | Cycles backward through Custom's available music sources. |
+| `source_hold_seconds` | Settings | `4` | How long to hold the station hold buttons, 0-10 seconds. 0 acts on press, and a song tap on the same button never fires. |
+| `pad_wheel_source` | Settings | `X` | Switches station from the wheel or a supported speaker (with `mode=hotkey` or `radio_off`; on the wheel, pick a station there). |
+| `pad_next_source` | Advanced | Unassigned | Cycles forward through your stations (with `mode=hotkey` or `radio_off`). |
+| `pad_prev_source` | Advanced | Unassigned | Cycles backward through your stations (with `mode=hotkey` or `radio_off`). |
+| `key_next_source` | Settings | `PGDN` | Cycles forward through your stations (with `mode=hotkey` or `radio_off`). |
+| `key_prev_source` | Settings | `PGUP` | Cycles backward through your stations (with `mode=hotkey` or `radio_off`). |
 
 ## Music sources
 
+**Stations** are files, not settings: every `.ini` file in the `stations` folder beside `radio.ini` is one station on the wheel, with its name, logo and the songs it plays (by title, artist, album, genre, music-folder folder, Jellyfin playlist and Jellyfin library). The game writes `Custom.ini` and four switched-off examples into an empty folder. Restart the game after changing them. See [Stations](README.md#stations) for every key.
+
 **Local Files** under **Sources → Library** lists the supported audio in the music folder and its subfolders. Use **Open Music Folder** to manage it in Explorer, or **Refresh list** after external edits. If the selected file is replaced before you confirm, nothing is moved. Deleted songs keep their original folder inside a separate recovery entry: to restore `removed-music\{entry}\Album\intro.wav`, move the file back to `music\Album\intro.wav`. If that name is already in use, keep both files rather than overwriting one.
 
-**Plex** is configured in `plex.txt` next to `radio.ini`. It stores the server, access token, playlists/library selection and cache limit. Edit it outside the game and restart to reconnect. The game menu does not display the access token.
-
-**Subsonic** servers (Navidrome, Gonic and others) are configured in `subsonic.ini` next to `radio.ini`. It stores the server, username, password, the choice of library, shuffle and playlist sources, a bitrate limit and the cache limit. Edit it outside the game and restart to reconnect. The game menu does not display the login. See [Subsonic](README.md#subsonic-navidrome-gonic-and-others) for each key.
-
-**Jellyfin** has a section of its own in the game menu: **Sources → Jellyfin** (on / off, server, username, password, library, shuffle and playlists) and **Advanced → Jellyfin** (API key, bitrate limit and cache size). These settings are kept in `jellyfin.ini` next to `radio.ini`, not in `radio.ini`, and you can edit that file instead; the menu changes only the line it saves and keeps your other lines. The menu shows the password and API key as stars, and the **Jellyfin** switch shows the connection's status. Changes take effect after a restart. **Restore all** on Sources leaves the server and login alone. See [Jellyfin](README.md#jellyfin) for each setting.
+**Jellyfin** has a section of its own in the game menu: **Sources → Jellyfin** (on / off, server, username, password and **Jellyfin libraries**) and **Advanced → Jellyfin** (API key, bitrate limit and cache size). These settings are kept in `jellyfin.ini` next to `radio.ini`, not in `radio.ini`, and you can edit that file instead; the menu changes only the line it saves and keeps your other lines. The menu shows the password and API key as stars, and the **Jellyfin** switch shows the connection's status. Changes take effect after a restart. **Restore all** on Sources leaves the server, login and libraries alone. See [Jellyfin](README.md#jellyfin) for each setting.
 
 | Key | Where | Default | What it does |
 | --- | --- | --- | --- |
-| `youtube_auto_download` | INI only | `1` | Downloads missing helper tools for YouTube playback. If disabled, install yt-dlp, Deno and FFmpeg in the mod's tools folder yourself. |
-| `youtube_auto_update` | INI only | `1` | Checks for a newer YouTube downloader when the game starts. |
-| `youtube_cache_mb` | Advanced | `2048` | Sets the YouTube disk cache limit in MiB. Drag in 256 MiB steps or select the slider for presets or exact entry. Above 16 GiB (16,384 MiB), the menu warns about disk use. Exact entry allows up to 1,000,000 MiB. Off disables disk caching, not playback. |
-| `youtube_preload` | Advanced | `off` | When a YouTube source starts playing, saves many of its upcoming songs in the background, then goes back to saving the next few. `songs` saves `youtube_preload_songs` songs; `size` saves up to `youtube_preload_mb` MiB. Songs already saved count. Runs once per source each game session, and again when you change a preload setting. The song about to play is always downloaded first. Needs the cache on. |
-| `youtube_preload_songs` | Advanced | `50` | Number of upcoming songs to save with `youtube_preload=songs` (1–1000). Stops early if the cache would get full. |
-| `youtube_preload_mb` | Advanced | `500` | Amount of music to save with `youtube_preload=size`, in MiB (50 or more). Can't be more than `youtube_cache_mb`: the menu refuses a larger value, the slider ends at the cache size, and lowering the cache lowers this with it. The preload also stops at 95% of the cache so it doesn't push its own songs out. |
-| `spotify` | Settings | `1` | Adds Spotify to Custom Radio's sources. The desktop app can play through the game; web playback is not captured. Changes the source list when saved. |
-| `spotify_player` | Advanced | `auto` | Automatic prefers the desktop app, which supports the game's directional sound and muffling. The web player uses your browser's audio directly. Takes effect next time you select Spotify. |
-| `spotify_launch` | Advanced | `1` | Starts the closed Spotify desktop app when you request playback, not just because Spotify was saved as the last source. Does not open the web player. Used the next time you select Spotify. |
-| `spotify_boost` | Advanced | `0` | Adds gain to Spotify audio captured and played through the game. Uses desktop app capture and adds gain on top of automatic leveling. The slider runs from -12 to +18 dB (40% = 0 dB). The web player is unaffected. Opening Settings does not rewrite an older out-of-range INI value. |
-| `soloist_prepare_early` | Advanced | `1` | Vodka only. Start Spotifast before the game. Reduces a verified local Soloist Windows session to 1% if louder while game sound is configured in wheel mode. Restart to apply. |
-| `soloist_volume_mode` | Advanced | `limit` | `limit` only lowers a higher app level. `fixed` may raise it. `unmanaged` skips in-app changes. Muted and zero-level players stay quiet. |
-| `soloist_game_volume` | Advanced | `75` | Saved app target (0–100%). Independent of radio volume and gain. Start low. Excessive levels can distort and damage hearing. |
-| `soloist_restore_volume` | Advanced | `1` | Restore the prior app level on exit only if the same local player is paused and unchanged. Pause before quitting. |
-| `apple_music` | Settings | `0` | Adds Apple Music to Custom Radio's sources. The desktop app can play through the game; web playback is not captured. Changes the source list when saved. |
-| `apple_music_player` | Advanced | `auto` | Automatic prefers the desktop app, which supports the game's directional sound and muffling. The web player uses your browser's audio directly. `window` (App window) reads the Apple Music app window directly if Windows media controls miss song info. Takes effect next time you select Apple Music. |
-| `apple_music_launch` | Advanced | `1` | Starts the closed Apple Music desktop app when you request playback, not just because Apple Music was saved as the last source. Does not open the web player. Used the next time you select Apple Music. |
-| `apple_music_boost` | Advanced | `0` | Adds gain to Apple Music audio captured and played through the game. Uses desktop app capture and adds gain on top of automatic leveling. The slider runs from -12 to +18 dB (40% = 0 dB). The web player is unaffected. Opening Settings does not rewrite an older out-of-range INI value. |
-| `tidal` | Settings | `1` | Adds TIDAL to Custom Radio's sources. The desktop app plays through the game like Spotify does (no web player). Changes the source list when saved. |
-| `tidal_launch` | Advanced | `1` | Starts the closed TIDAL desktop app when you request playback. Used the next time you select TIDAL. |
-| `hide_uninstalled` | Settings | `1` | Hides streaming sources whose app is not installed on this PC (Spotify and TIDAL are checked; Apple Music is not). 0 = show every source you enabled. |
+| `jellyfin_library_source` (`library_source` in `jellyfin.ini`) | Settings | empty | Which Jellyfin libraries to take music from, by name, separated by `;`. Empty or `*`: every music library. A station's own `library_source =` narrows it further. |

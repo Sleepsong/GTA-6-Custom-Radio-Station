@@ -8,8 +8,6 @@
 #include <sstream>
 #include <string_view>
 namespace fm::menu {
-static const std::string youtube_access =
-    "Videos and playlists must be public or unlisted. Private links won't play.";
 static const char *groups[] = {"Playback & volume", "Music sources", "World radios", "Wheel & appearance", "Controls"};
 struct Binding {
     const char *label, *key, *pad;
@@ -21,8 +19,8 @@ static constexpr Binding bindings[] = {
     {"Previous track", "key_prev_track", "pad_prev_track", Tier::regular},
     {"Volume up", "key_vol_up", "pad_vol_up", Tier::regular},
     {"Volume down", "key_vol_down", "pad_vol_down", Tier::regular},
-    {"Next source", "key_next_source", "pad_next_source", Tier::regular},
-    {"Previous source", "key_prev_source", "pad_prev_source", Tier::regular},
+    {"Next station", "key_next_source", "pad_next_source", Tier::regular},
+    {"Previous station", "key_prev_source", "pad_prev_source", Tier::regular},
     {"Toggle Custom", "key_toggle", "pad_toggle", Tier::advanced},
     {"Shuffle", "key_shuffle", "pad_shuffle", Tier::advanced},
     {"Repeat song", "key_repeat", "pad_repeat", Tier::advanced},
@@ -30,7 +28,7 @@ static constexpr Binding bindings[] = {
     {"Seek back", "key_scrub_back", "", Tier::advanced},
     {"Wheel volume up", "", "pad_wheel_vol_up", Tier::advanced},
     {"Wheel volume down", "", "pad_wheel_vol_down", Tier::advanced},
-    {"Next source (wheel)", "", "pad_wheel_source", Tier::advanced},
+    {"Next station (wheel)", "", "pad_wheel_source", Tier::advanced},
     {"Next song (wheel)", "", "pad_wheel_next_track", Tier::advanced},
     {"Previous song (wheel)", "", "pad_wheel_prev_track", Tier::advanced},
 };
@@ -54,28 +52,10 @@ static std::vector<std::string> split(const std::string &s) {
     return v;
 }
 static bool numeric(const Field &f) { return f.kind == "int" || f.kind == "float"; }
-static bool cache_size(const Field &f) { return f.key=="youtube_cache_mb"; }
-// The preload size is bounded by the cache, not by its catalog range: use the editor.
-static bool inline_number(const Field &f) {
-    return numeric(f) && !cache_size(f) && f.key!="youtube_preload_mb" && f.high>f.low;
-}
-static constexpr const char *cache_values[]{"0","1024","2048","4096","8192","16384"};
-static constexpr const char *cache_labels[]{"Off","1 GiB","2 GiB","4 GiB","8 GiB","16 GiB","Custom..."};
-static int cache_preset(const std::string &value) {
-    for (int i=0;i<(int)std::size(cache_values);++i)
-        if (value==cache_values[i]) return i;
-    return (int)std::size(cache_values);
-}
-static constexpr int ordinary_cache_mib = 16 * 1024;
-static std::string cache_warning(const Field &f, const std::string &value) {
-    if (!cache_size(f) || !valid(f,value) || std::atoi(value.c_str()) <= ordinary_cache_mib)
-        return {};
-    return "Warning: This can use more than 16 GiB. Check your free space before saving.";
-}
+static bool inline_number(const Field &f) { return numeric(f) && f.high>f.low; }
 static std::string number(double n);
 static std::string effective_number(const Field &f,const std::string &value) {
-    if (f.key!="music_boost" && f.key!="spotify_boost" && f.key!="apple_music_boost" &&
-        f.key!="scrub_step_seconds" && f.key!="volume_step" &&
+    if (f.key!="music_boost" && f.key!="scrub_step_seconds" && f.key!="volume_step" &&
         f.key!="level_target" && f.key!="now_playing_seconds" &&
         f.key!="pause_hold_seconds" && f.key!="repeat_hold_seconds" && f.key!="source_hold_seconds") return value;
     char *end=nullptr;
@@ -113,16 +93,16 @@ static std::string number(double n) {
 }
 static std::string unit(const Field &f) {
     const auto &k = f.key;
-    if (k == "volume" || k == "game_radio_volume" || k == "world_share" || k == "volume_step" || k == "soloist_game_volume")
+    if (k == "volume" || k == "game_radio_volume" || k == "world_share" || k == "volume_step")
         return "%";
-    if (k == "music_boost" || k == "spotify_boost" || k == "apple_music_boost")
+    if (k == "music_boost")
         return " dB";
     if (k == "outside_range" || k == "radio_range")
         return " m";
     if (k == "scrub_step_seconds" || k == "vol_bar_seconds" || k == "now_playing_seconds" ||
         k == "pause_hold_seconds" || k == "repeat_hold_seconds" || k == "source_hold_seconds")
         return " s";
-    if (k == "youtube_cache_mb" || k == "youtube_preload_mb" || k == "jellyfin_cache_mb")
+    if (k == "jellyfin_cache_mb")
         return " MiB";
     if (k == "jellyfin_max_bitrate")
         return " kbit/s";
@@ -190,14 +170,10 @@ static std::string inline_position(const Field &f,float x) {
 }
 static double step(const Field &f) {
     const auto &k = f.key;
-    if (k == "youtube_cache_mb" || k == "jellyfin_cache_mb")
+    if (k == "jellyfin_cache_mb")
         return 256;
     if (k == "jellyfin_max_bitrate")
         return 32;
-    if (k == "youtube_preload_mb")
-        return 50;
-    if (k == "youtube_preload_songs")
-        return 5;
     if (k == "volume" || k == "game_radio_volume" || k == "world_share" || k == "song_max_chars" ||
         k == "outside_range" || k == "radio_range")
         return 5;
@@ -235,12 +211,6 @@ static std::string choice_name(std::string s) {
         return "PlayStation";
     if (s == "xbox")
         return "Xbox";
-    if (s == "app")
-        return "Desktop app";
-    if (s == "browser")
-        return "Web player";
-    if (s == "window")
-        return "App window";
     if (s == "track")
         return "Per track";
     if (s == "album")
@@ -269,11 +239,9 @@ static std::string named_choice(const Field &f, const std::string &s) {
     return choice_name(s);
 }
 static std::string shown(const Field &f, const std::string &s) {
-    if (f.key == "soloist_volume_mode") {
-        if (upper(s) == "UNMANAGED") return "Unmanaged";
-        if (upper(s) == "FIXED") return "Fixed";
-        if (upper(s) == "LIMIT") return "Limit";
-    }
+    // No library named: every music library on the server.
+    if (f.key == "jellyfin_library_source" && s.find_first_not_of(" \t;") == s.npos)
+        return "All";
     if (s.empty())
         return shortcut(f) ? "Unassigned" : "(empty)";
     if (secret(f))
@@ -300,41 +268,15 @@ const std::string &Menu::setting(const Field &f) const {
 bool Menu::show_field(const Field &f, Tier tier) const {
     if (f.tier != tier || f.tier == Tier::ini) return false;
     auto get = [&](const char *name) -> const std::string & { return setting(*field(name)); };
-    if (f.key == "spotify_auto_car" || f.key == "spotify_keep_pause" || f.key == "spotify_exit_y")
-        return get("spotify") == "1" && audio_path() != AudioPath::game && upper(get("mode")) == "WHEEL";
     if (f.key == "world_genre" || f.key == "world_share" || f.key == "music_boost") {
         if (audio_path() != AudioPath::game) return false;
         if (f.key == "world_share") return upper(get("world_genre")) == "ANY";
     }
     if (f.key == "level_target" || f.key == "level_mode") return get("level_songs") == "1";
-    if (f.key.starts_with("soloist_") && (get("game_sound")!="1" || upper(get("mode"))!="WHEEL")) return false;
-    if (f.key.starts_with("soloist_") && f.key != "soloist_prepare_early") {
-        if (get("spotify") != "1" || upper(get("spotify_player")) == "BROWSER") return false;
-        if (get("soloist_prepare_early") != "1") return false;
-        if (f.key != "soloist_volume_mode" && upper(get("soloist_volume_mode")) == "UNMANAGED") return false;
-    }
-    if (f.key == "spotify_player" || f.key == "spotify_launch" || f.key == "spotify_boost") {
-        if (get("spotify") != "1") return false;
-        if (f.key == "spotify_launch") return upper(get("spotify_player")) != "BROWSER";
-        if (f.key == "spotify_boost") return audio_path() == AudioPath::game && upper(get("spotify_player")) != "BROWSER"
-            && !opened_without_spotify_capture;
-    }
-    if (f.key == "hide_uninstalled") return get("spotify") == "1" || get("tidal") == "1";
-    if (f.key == "apple_music_player" || f.key == "apple_music_launch" || f.key == "apple_music_boost") {
-        if (get("apple_music") != "1") return false;
-        if (f.key == "apple_music_launch") return upper(get("apple_music_player")) != "BROWSER";
-        if (f.key == "apple_music_boost") return audio_path() == AudioPath::game && upper(get("apple_music_player")) != "BROWSER"
-            && !opened_without_apple_capture;
-    }
     if (f.key == "pad_wheel_vol_up" || f.key == "pad_wheel_vol_down" || f.key == "volume_step")
         return get("wheel_volume") == "1";
     if (f.key.starts_with("jellyfin_")) return get("jellyfin") == "1";
     if (f.key == "key_toggle" || f.key == "pad_toggle") return upper(get("mode")) != "RADIO_OFF";
-    if (f.key.starts_with("youtube_preload")) {
-        if (std::atoi(get("youtube_cache_mb").c_str()) <= 0) return false;
-        if (f.key == "youtube_preload_songs") return upper(get("youtube_preload")) == "SONGS";
-        if (f.key == "youtube_preload_mb") return upper(get("youtube_preload")) == "SIZE";
-    }
     // A controls preset owns every shortcut; the rows show its bindings until Custom is chosen.
     if (shortcut(f) && preset_active() && preset_binding(f.key)) return false;
     return true;
@@ -360,9 +302,8 @@ bool Menu::binding_xbox() const {
     return names >= 0 ? names == 1 : act.xbox_prompts && act.xbox_prompts();
 }
 void Menu::reload_after(const Field &f) {
-    // Choosing a preset replaces every binding the rows show; reread them all. A smaller
-    // cache can lower the preload size with it.
-    if ((f.key != "controls_preset" && f.key != "youtube_cache_mb") || !act.load) return;
+    // Choosing a preset replaces every binding the rows show; reread them all.
+    if (f.key != "controls_preset" || !act.load) return;
     std::map<std::string, std::string> fresh;
     if (act.load(fresh)) data = std::move(fresh);
 }
@@ -395,8 +336,6 @@ void Menu::open() {
     // Audio state changes asynchronously. Don't let a retry insert or remove
     // an option under the cursor mid-session. Reopening refreshes capabilities.
     opened_audio = act.audio ? act.audio() : AudioPath::game;
-    opened_without_spotify_capture = act.spotify_capture_failed && act.spotify_capture_failed();
-    opened_without_apple_capture = act.apple_capture_failed && act.apple_capture_failed();
     group=groups[playback_tab];
     category_index=playback_tab;
     go(4);
@@ -477,27 +416,13 @@ Menu::Rows Menu::rows() const {
     auto add = [&](std::string l, std::string id, std::string value = {}, bool restart = false, std::string pad = {}) {
         r.push_back({std::move(l), std::move(id), std::move(value), restart, std::move(pad)});
     };
-    if (page == 2) {
-        add("Add copied YouTube / SoundCloud link", "add");
-        for (auto &l : act.links())
-            add(l.second,l.first,act.link_status ? act.link_status(l.first) : "");
-    }
-    if (page == 9) {
-        const int preset=cache_preset(original);
-        for (int i=0;i<(int)std::size(cache_values);++i)
-            add(cache_labels[i],cache_values[i],i==preset ? "Saved" : "");
-        add(cache_labels[std::size(cache_values)],"@custom",preset==(int)std::size(cache_values) ? shown(*spec,original) : "");
-    }
     if (page==4 && !advanced && group==advanced_title) {
         for (const auto &g : categories(true)) add(g,g);
         return result;
     }
     if (page == 4) {
         auto tier = advanced ? Tier::advanced : Tier::regular;
-        if (!advanced && group==groups[sources_tab]) {
-            add("Local Files","@files");
-            add("YouTube Links","@links");
-        }
+        if (!advanced && group==groups[sources_tab]) add("Local Files","@files");
         if (group == "Controls") {
             auto cell = [&](const Field *f) { return f && show_field(*f, tier) ? display(*f,setting(*f)) : "-"; };
             for (const auto &b : bindings) {
@@ -509,9 +434,7 @@ Menu::Rows Menu::rows() const {
         }
         for (auto &f : fields())
             if (f.group == group && !shortcut(f) && show_field(f, tier))
-                add(f.label, f.key, cache_size(f) && cache_preset(setting(f))<(int)std::size(cache_values)
-                                      ? cache_labels[cache_preset(setting(f))]
-                                      : display(f,numeric(f) ? numeric_value(f) : setting(f)), f.restart);
+                add(f.label, f.key, display(f,numeric(f) ? numeric_value(f) : setting(f)), f.restart);
     }
     if (page == 8) {
         auto tier = advanced ? Tier::advanced : Tier::regular;
@@ -546,11 +469,6 @@ Menu::Rows Menu::rows() const {
                 add("Paste text", "paste");
             }
         }
-    }
-    if (page == 6) {
-        add("Keep link","keep");
-        add("Remove link","remove");
-        if (act.link_status && act.link_status(url)=="Failed") add("Retry link","retry");
     }
     if (page==local_confirm) {
         add("Keep file","keep");
@@ -599,8 +517,7 @@ void Menu::wheel(int lines,float x,float y,unsigned long long now,bool allow_edi
     const int n=(int)list.size();
     if(!n)return;
     const int first=first_visible(n);
-    const bool section=volume_section(page,advanced,group) ||
-        (page==4 && !advanced && group==groups[sources_tab]);
+    const bool section=volume_section(page,advanced,group);
     // Use this wheel packet's client coordinates, not the last hover event.
     // Scrolling over a label or empty space never activates a row or changes a value.
     if(allow_edit && loaded && page==4 && x>=choice_value_x && x<list_x+list_w){
@@ -663,18 +580,12 @@ void Menu::back() {
         footer = Footer::rows;
         return;
     }
-    if (page==2 || page==local_list) {
-        const bool files=page==local_list;
+    if (page==local_list) {
         select_tab(groups[sources_tab],sources_tab);
-        index=files ? 0 : 1;
+        index=0;
     } else if (page==local_confirm) {
         go(local_list,local_index);
-    } else if (page == 6)
-        go(2,link_index);
-    else if (page == 9)
-        go(editor_parent,field_index);
-    else if (page == 5) {
-        if (cache_size(*spec)) { go(9,(int)std::size(cache_values)); return; }
+    } else if (page == 5) {
         if (specific_genre) {
             specific_genre = false;
             go(5, 2);
@@ -803,7 +714,6 @@ void Menu::save() {
                   : numeric(*spec) ? "Enter a number from " + number(spec->low) + " to " + number(spec->high) + unit(*spec) + "."
                   : spec->kind == "color"                        ? "Use six or eight hex digits, for example FD8AB4."
                   : spec->key == "custom_logo"                   ? "Enter a filename only, without a folder path."
-                  : spec->key == "station_name" && draft.empty() ? "Enter a station name."
                                                                  : "Invalid value. Check the format and try again.";
         return;
     }
@@ -836,7 +746,6 @@ void Menu::start_edit(const Field &f, int parent) {
     replace_input = true;
     character = 0;
     fine = false;
-    if (cache_size(f)) { go(9,cache_preset(original)); return; }
     go(5);
     if (f.kind == "choice") {
         if (f.key == "world_genre")
@@ -885,29 +794,12 @@ void Menu::choose() {
         refresh_local_files();
         go(local_list,std::min(local_index,(int)local_rows.size()-1));
         if (message.empty()) message="Moved to removed-music. Restore it from there if needed.";
-    } else if (page==2) {
-        if (id == "add")
-            message = act.add();
-        else {
-            url = id;
-            linkname = item.label;
-            link_index=index;
-            go(6);
-        }
-    } else if (page==6) {
-        if (id=="remove") message=act.remove(url);
-        if (id=="retry" && act.retry) message=act.retry(url);
-        go(2,id=="remove" ? 0 : link_index);
-    } else if (page==9) {
-        if (id=="@custom") { draft=original; fine=false; replace_input=true; go(5); }
-        else { draft=id; save(); }
     } else if (page==4 && !advanced && group==advanced_title) {
         advanced=true;
         select_tab(id,index);
     } else if (page==4 || page==8) {
         if (page==4) {
             if (id=="@files") { refresh_local_files(); go(local_list); return; }
-            if (id=="@links") { go(2); return; }
         }
         if (!loaded) {
             message = "Reopen the menu to load settings first.";
@@ -989,25 +881,16 @@ View Menu::view(unsigned long long now) const {
     v.text_entry=keyboard_text_entry();
     v.advanced_scope=advanced;
     if (page == 4) {
-        v.services_sections=!advanced && group==groups[sources_tab];
         v.volume_sections = volume_section(page,advanced,group);
         v.tabs = categories(advanced);
         v.active_tab = category_index;
     }
-    static const char *titles[] = {"", "", "YouTube Links", "", "", "", "", "Advanced settings", ""};
+    static const char *titles[] = {"", "", "", "", "", "", "", "Advanced settings", ""};
     v.title = page == 4 ? group : page == 5 ? (specific_genre ? "Choose a genre" : spec->label)
-              : page == 9 ? spec->label : page == 6 ? linkname : page == 8 ? binding_title
+              : page == 8 ? binding_title
               : page == local_list ? "Local Files" : page == local_confirm ? "Delete local file?" : titles[page];
-    v.detail=page==2 ? "Select a link to check its status, retry it or remove it."
-             : page==4 && group==advanced_title ? "Choose a category for its advanced settings."
-             : page==8 ? "Choose which device to rebind."
-             : page==6 ? url : "";
-    if (page==6 && act.link_status) {
-        const auto status=act.link_status(url);
-        if (status=="Failed") v.note="Could not play this link.\n\n"+youtube_access;
-        else if (status=="No free slot") v.note="Remove an unused source and restart the game.";
-        else v.note=status=="Ready" ? "Ready to play." : "Checking this link.";
-    }
+    v.detail=page==4 && group==advanced_title ? "Choose a category for its advanced settings."
+             : page==8 ? "Choose which device to rebind." : "";
     if (page==4 && group=="World radios") {
         switch (audio_path()) {
         case AudioPath::starting: v.detail = "Game audio is starting. Reopen the menu to refresh."; break;
@@ -1031,21 +914,10 @@ View Menu::view(unsigned long long now) const {
         v.detail=local_path;
         v.note="To restore it, move it from removed-music back to the music folder.";
     }
-    if (page==2 && !r.empty() && r[v.selected].id=="add") {
-        v.description="Copy a video or playlist link, then select this option to add it.";
-        v.note=youtube_access;
-    } else if (page==2 && !r.empty()) {
-        const auto &item=r[v.selected];
-        v.description=item.value.empty() ? item.label : item.value+": "+item.label;
-    }
     if ((page == 4 || page == 8) && !r.empty()) {
         const auto &id = r[v.selected].id;
         const bool binding = id.starts_with('@');
         if (id=="@files") v.description="Browse songs, remove a song or open the music folder.";
-        if (id=="@links") {
-            v.description="View, add or remove YouTube and YouTube Music links.";
-            v.note=youtube_access;
-        }
         if (auto f = field(binding ? id.substr(1) : id)) {
             v.description=f->description;
             v.note=f->note;
@@ -1067,7 +939,6 @@ View Menu::view(unsigned long long now) const {
                 v.slider_default=loaded && !binding && percent(*f);
                 v.detail = binding             ? "Select a device, record a shortcut, then select Save."
                            : f->kind == "bool" ? "Select to toggle. Saves immediately."
-                           : cache_size(*f) ? "Select a preset or enter an exact size."
                            : numeric(*f) ? (percent(*f) ? "Drag or use A/D or D-pad Left/Right. Saves automatically."
                                                         : "Slider changes save automatically. Select for exact entry.")
                            : f->kind == "choice" ? (f->key=="world_genre" ? "Select to choose a genre." : "Click < or >, or use A/D or D-pad Left/Right. Select to see all options.")
@@ -1076,12 +947,6 @@ View Menu::view(unsigned long long now) const {
                     v.value = "Saved: " + r[v.selected].value;
             }
         }
-    }
-    if (page==9) {
-        v.description=spec->description; v.note=spec->note;
-        v.editor=true;
-        v.defaults="Default: "+std::string(cache_labels[cache_preset(spec->def)])+".";
-        v.detail="Choose a preset to save it, or choose Custom for exact entry.";
     }
     if (page == 5) {
         const auto &f = *spec;
@@ -1094,7 +959,7 @@ View Menu::view(unsigned long long now) const {
             const auto &option = r[v.selected].id;
             if (f.key == "now_playing") {
                 v.detail += option == "0" ? " Hide song notifications."
-                           : option == "1" ? " Show when you turn on the radio, change stations or sources, or skip a song."
+                           : option == "1" ? " Show when you turn on the radio, change stations, or skip a song."
                                            : " Also show when a new song starts on Custom Radio.";
             } else if (f.key == "world_genre" && !specific_genre) {
                 v.detail += option == "any" ? " Use the Custom Radio chance slider."
@@ -1105,7 +970,6 @@ View Menu::view(unsigned long long now) const {
         } else if (numeric(f)) {
             v.stepper = true;
             v.value = shown(f, draft);
-            if (const auto warning=cache_warning(f,draft); !warning.empty()) v.note=warning;
             v.detail += "   |   " + number(f.low) + " to " + number(f.high) + unit(f);
             v.hint = "A/D or Left/Right: adjust    W / Up from Save: focus -/+";
         } else if (shortcut(f)) {
@@ -1167,7 +1031,7 @@ Menu::Target Menu::hit(float x, float y, unsigned long long now) const {
     const int n = (int)r.size();
     const int first = first_visible(n);
     for (int i = 0; first+i<n && i<page_size; ++i) {
-        const auto a=row_area(i,volume_section(page,advanced,group) || (page==4 && !advanced && group==groups[sources_tab]),first);
+        const auto a=row_area(i,volume_section(page,advanced,group),first);
         if (!a.contains(x,y) || list_age(stock_motion(now,opened_at,page_at),i)<=0) continue;
         const auto &id=r[first+i].id;
         const auto f=page==4 && loaded ? field(id) : nullptr;

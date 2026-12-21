@@ -1,12 +1,15 @@
-GTA6 CUSTOM RADIO
-=================
+GTA6 CUSTOM RADIO: STATIONS EDITION
+===================================
 
-Play your own station in GTA VI. Use local music, YouTube playlists, Plex,
-Subsonic servers (Navidrome, Gonic), Jellyfin or Spotify in a car or at a
-speaker.
+Put your own radio stations on GTA VI's radio wheel, as many as 12, each with
+its own name and logo. A station is one small text file: say which songs it
+plays by title, artist, album, genre, folder or Jellyfin playlist, and it plays
+them. The songs come from your music folder and from your Jellyfin server.
 
-Rename your station and change controls in the pause menu. Use your own logo.
-Custom doesn't add in-game DJ breaks or commercials.
+This is a fork of GTA6 Custom Radio 1.9.5 (the multi-station branch). It plays
+local music and Jellyfin only: YouTube, YouTube Music, SoundCloud, Spotify,
+Apple Music, TIDAL, Plex, Subsonic and internet radio are taken out. It
+replaces the original mod (same plugin, same folder): install one or the other.
 
 QUICK START
 -----------
@@ -16,28 +19,133 @@ the Frontier setup instructions first.
 
 1. Close the game. Extract the whole ZIP outside your game and runner folders.
    Keep plugins and SOURCE.txt next to Install-GTA6-Custom-Radio.cmd. Run that
-   file from the extracted folder.
+   file from the extracted folder. (The installer on its own, without the files
+   next to it, installs the original mod instead.)
 2. Choose [1] Install / Update and select your runner folder. At the VISE prompt,
    choose 1 for a fresh install or 2 to keep a working VISE.
-3. Add music. Start the game and open Pause > Custom Radio Settings > Sources >
-   Local Files > Open Music Folder. Drop in your songs or choose another source.
-4. Tune in. Get in a car and select Custom on the radio wheel. With the wheel
-   open, switch sources with Page Down on keyboard, X on Xbox or Square on
-   PlayStation. For one ready-made layout per device, set a controls preset
-   (see Controls presets below).
+3. Add music: put songs in the music folder of your radio folder, or set up
+   Jellyfin (see below).
+4. Start the game once. It makes a stations folder with Custom.ini (every song,
+   on the wheel) and four examples that are off. Get in a car and pick Custom on
+   the radio wheel.
+5. Make your own stations: copy Custom.ini under a new name, choose its songs,
+   add a picture with the same name for its logo, and restart the game.
+
+STATIONS
+--------
+
+Every .ini file in the stations folder (beside radio.ini) is one station, with
+its own place on the radio wheel. Edit them with Notepad, then restart the game:
+stations are read when the game starts. New songs in the music folder join the
+stations they belong to within a few seconds, without a restart.
+
+  ; stations\Rock Radio.ini
+  name = Rock Radio
+  genre = Rock; Metal; Punk
+  exclude_genre = Pop Rock
+
+Save that as Rock Radio.ini, put Rock Radio.png next to it, restart, and Rock
+Radio is on the wheel with that logo, playing every rock, metal and punk song
+you have, except pop rock.
+
+name              its name on the wheel (empty: the file name)
+icon              its logo: a picture in the stations folder (empty: a picture
+                  named like the file, e.g. Rock Radio.png). See STATION LOGOS.
+enabled           1 = on the wheel (default), 0 = keep the file but leave it off
+order             its place among your stations: lower first (same: by file name)
+shuffle           1 random order, 0 in order, empty = Playback > Shuffle
+local             1 = songs from the music folder (default), 0 = none
+jellyfin          1 = songs from Jellyfin when it's set up (default), 0 = none
+folder            only songs in these folders of the music folder (and the
+                  folders inside them), e.g. folder = Rock; Old\Sixties
+jellyfin_playlist only songs in these Jellyfin playlists, by name (empty: the
+                  whole Jellyfin library)
+library_source    only Jellyfin library songs from these Jellyfin libraries, by
+                  name (empty: every library jellyfin.ini reads). Playlists are
+                  taken as they are.
+title, artist, album, genre
+                  only songs that match (see below)
+exclude_title, exclude_artist, exclude_album, exclude_genre
+                  songs that match are taken off again
+match             contains (default) or exact: a value has to be the whole field
+
+How songs are chosen:
+
+- Several values in one key are separated by ; and any one of them is enough:
+  artist = Daft Punk; Justice plays both. A key may also be on several lines.
+- Several keys must all match: genre = Jazz with folder = Vinyl plays only jazz
+  from the Vinyl folder.
+- Leave a key empty to not filter on it. A station with no filters plays every
+  song from its sources.
+- Case doesn't matter, and a value matches anywhere in the field: rock matches
+  Indie Rock and Rock and Roll. With match = exact it doesn't.
+- * and ? are wildcards for the whole field: title = The * matches titles that
+  start with "The ".
+- artist matches each of a song's artists on its own, so artist = Rihanna also
+  finds "Calvin Harris, Rihanna". Jellyfin songs match their album artist too; a
+  local file uses its album artist only when it has no artist tag.
+- Local songs use their tags: title, artist, album and genre. A song without a
+  title tag goes by its file name. ID3 genre numbers like (17) count as their
+  names (Rock). Jellyfin songs use what Jellyfin knows about them.
+- A song that's on several stations plays on each of them.
+
+The game writes four examples into the stations folder, switched off (set
+enabled = 1 to try one): Example - Rock Radio (genres), Example - Holiday Hits
+(words in the title), Example - French Touch (two artists, match = exact, one
+folder) and Example - Road Trip (one Jellyfin playlist, in its own order).
+
+Tuning in: each station is its own slot on the radio wheel. Speakers and
+stereos you tune to one of your stations play that station. Other drivers and
+shops (World radios) only ever pick your first station, the one with the
+lowest order.
+
+Good to know:
+
+- At most 12 stations go on the wheel. With more enabled files than that, the
+  ones that come last in wheel order are left out, and radio.log names them.
+- With no station enabled, the wheel gets one Custom station with all your
+  music, so the radio is never empty.
+- A station whose songs aren't found yet (Jellyfin still connecting) shows
+  "Finding this station's songs..."; one with no matching songs stays silent.
+  radio.log lists each station with its number of songs, and any line in its
+  file it didn't understand.
+- The station keys (Next / Previous station) don't switch stations while your
+  stations are on the wheel: pick them on the wheel. With mode=hotkey or
+  mode=radio_off in radio.ini, your stations aren't on the wheel and those keys
+  switch between them.
+- Reading tags is quick after the first time: the mod keeps what it read in
+  cache\tags.txt.
+
+STATION LOGOS
+-------------
+
+- Put a picture with the same name as the station file next to it: Rock
+  Radio.png for Rock Radio.ini. PNG, JPG and BMP work this way.
+- Or name any picture in the stations folder with icon = rock-logo.jpg (PNG, JPG,
+  BMP, GIF or TIFF). A subfolder works too: icon = logos\rock.png.
+- Use a square picture, ideally 256 x 256. A picture that isn't square is cut
+  square from the middle.
+- A station without its own picture shows the default logo: logo.png beside
+  radio.ini if you have one (custom_logo= in radio.ini), otherwise the built-in
+  CUSTOM artwork.
+
+Logos need VISE 0.4 or later. VISE keeps 16 pictures for all the mods it runs,
+and each station logo takes one, so with other picture-heavy mods some logos may
+not show; the station then shows the default logo and radio.log says so.
+Restart after changing a picture.
 
 LISTENING IN THE GAME
 ---------------------
 
-- Cars: Turn off the radio to silence Custom. To leave the engine and radio
+- Cars: Turn off the radio to silence the music. To leave the engine and radio
   running when you get out, double-tap the exit button.
-- Speakers: Tune a supported speaker or stereo to Custom. Its low, medium or high
-  volume setting applies on top of Custom's volume.
+- Outside playback: play_outside_car=1 keeps the car's station playing near it.
+- Speakers: Tune a supported speaker or stereo to one of your stations. Its low,
+  medium or high volume setting applies on top of the radio's volume.
 - Pausing: Music pauses with the game. Switching apps alone doesn't pause it by
   default. To change that, enable Playback > Pause when unfocused.
-- Coming back: Custom remembers your last music source. If your car loads on a
-  different station, select Custom again. Spotify waits for you to request
-  playback.
+- Coming back: the mod remembers the station you were on. If your car loads on a
+  different station, pick yours again.
 
 MUSIC SOURCES
 -------------
@@ -45,162 +153,21 @@ MUSIC SOURCES
 Local files
 ~~~~~~~~~~~
 
-Add songs or entire folders to music. Custom scans subfolders and picks up changes
-within a few seconds. New songs join the queue without reshuffling the tracks
-still to come.
+Add songs or entire folders to music. The mod scans subfolders and picks up
+changes within a few seconds. New songs join the stations they match without
+reshuffling the songs still to come.
 
 - Formats: MP3, FLAC, WAV, OGG, MP4, M4A, AAC and WMA. Windows decodes the last
-  four. Windows N editions may need the Media Feature Pack. MP4 videos play as
-  audio.
-- Song names: The wheel uses the title and artist tags when available. Otherwise
-  it shows the filename.
-- Remove a song: Open Sources > Local Files, select a song, choose Remove song and
-  confirm. The mod moves it to removed-music in your radio folder.
-- Undo a removal: Move the song back into music. Keep the original album subfolder
-  if you want it, and avoid overwriting a song with the same name. Files deleted
-  in Explorer don't go to removed-music.
-
-YouTube and YouTube Music
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Videos and playlists must be public or unlisted. Private links won't play. This
-applies to the songs inside a playlist too.
-
-1. Copy a video or playlist link.
-2. Open Sources > YouTube Links > Add copied link.
-3. Wait for Ready, then tune to Custom and switch to the new source. If the status
-   is Failed, open the entry and choose Retry link.
-
-Different links to the same video count once. Playlists stay separate.
-
-No free slot means the source list is full. Remove an unused source and restart
-the game.
-
-On first use, the mod downloads yt-dlp, Deno and FFmpeg to tools (about 150 MB).
-Watch the youtube: lines in radio.log for progress. New songs can take a few
-seconds to start. The mod downloads ahead and checks for yt-dlp updates
-automatically by default.
-
-Removing a link leaves downloaded audio in the cache. The default YouTube cache
-limit is 2 GiB. Change it under Advanced > YouTube.
-
-Preload (also under Advanced > YouTube) helps with big playlists, where most
-songs aren't saved yet and each one has to stream before it plays. When a
-YouTube source starts, the mod saves its upcoming songs in the background,
-either a number of songs or a total size (for example 500 MiB), and then goes
-back to saving just the next few. Songs already saved count, the preload size
-can't be more than the cache, and it runs once per source each game session.
-Each saved song is logged as "youtube: saved ..." in radio.log, with how long
-it took.
-
-You can also edit youtube.txt while playing. Use one link per line. To name a
-source, put its name before the link, for example Chill
-Mix=https://music.youtube.com/playlist?list=....
-
-Only download music you have permission to use. See
-https://www.youtube.com/static?template=terms
-
-SoundCloud
-~~~~~~~~~~
-
-SoundCloud links work like YouTube links: add them the same way (Sources >
-YouTube Links > Add copied link) or put them in youtube.txt. A track, a set
-(playlist), or an artist's tracks or likes page each becomes a source on Custom.
-Reading a big set the first time can take a while. Go+ tracks may only play a
-30-second preview, and private links with a secret token aren't supported. See
-https://soundcloud.com/terms-of-use
-
-Spotify
-~~~~~~~
-
-Start a song in Spotify, then select Spotify as your source on Custom. You sign in
-through Spotify, not the mod. The mod uses Windows media controls.
-
-- Desktop app: With game audio and Windows process capture available, Spotify
-  plays through the car or speaker with the game's sound effects. The mod lowers
-  Spotify's own output so you don't hear it twice. If capture fails, it tries
-  direct playback.
-- Web player: Audio goes straight through the browser, without the game's
-  directional sound or muffling. Leave game audio on for your other sources.
-  Volume changes affect the whole browser, so keep other tabs quiet.
-- Microsoft Store and Spotifast: The Spotify app from the Microsoft Store and
-  Spotifast count as the desktop app too.
-- Spotifast with Soloist on Windows / Vodka. Start Spotifast with local Soloist
-  selected before starting the game. Use wheel mode, game sound and the Automatic
-  or Desktop app player. Under Advanced > Spotifast / Soloist, Prepare early
-  lowers the extra Windows session and holds it through pauses. Restart after
-  changing this switch. Separate playback (game_sound=0) skips this helper.
-  In-app volume is a saved target. Limit only lowers a higher app level.
-  Fixed may raise it. Unmanaged leaves it alone. 75% is a quality reference.
-  Start low. High levels can distort audio and damage hearing. Pause before
-  exiting. The worker can wait up to 60 seconds for safe restoration.
-  Manual changes take priority. See soloist-mixer.log next to radio.ini.
-
-The Soloist worker keeps the desktop level low across source changes. For other
-Spotify players the mod restores the mixer levels it changed when you switch
-sources or close the game normally. It respects later manual adjustments.
-
-Advanced > Spotify > Player defaults to Automatic, which prefers the desktop app.
-Open Spotify if closed can launch the app when you select Spotify. Loading a save
-alone doesn't start it. If your car loads on Custom and Spotify is silent, switch
-away and back.
-
-Plex
-~~~~
-
-Start the game once, then open plex.txt in your radio folder. Fill in server= with
-your server address and port, for example http://127.0.0.1:32400 for this PC. Fill
-in token= with your Plex token.
-
-To find it in Plex Web, open a song's ... > Get Info > View XML and look for
-X-Plex-Token in the address. Keep the token and plex.txt private.
-
-Choose what to put on the wheel, then restart the game:
-
-- * for all music playlists, one source per playlist.
-- library for your whole library as one source.
-- One playlist name per line to include only those playlists.
-
-Custom downloads songs from your server as you play and fetches the next one
-ahead. Plex has a separate cache in cache\plex. Set its size in plex.txt with
-cache_mb (default 2048 MiB).
-
-Subsonic (Navidrome, Gonic and others)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Start the game once, then open subsonic.ini in your radio folder. Fill in server=
-with the address and port you open in a browser, for example
-http://192.168.1.20:4533, and your username= and password=. Then restart the game.
-
-Choose what to add to Custom:
-
-- library=1 adds Subsonic Library, all the music on the server.
-- shuffle=1 adds Subsonic Shuffle, 500 random songs chosen by the server each
-  time the game starts.
-- playlist=* adds every playlist as its own source. To choose some, use one
-  playlist=Name line for each. Leave it empty for none.
-- max_bitrate= has the server convert songs above this many kbit/s to MP3 (32 to
-  320). 0 (the default) plays them as they are.
-- cache_mb= limits the song cache in cache\subsonic (default 2048 MiB).
-
-The mod remembers the lists in cache\subsonic-lists.json, so Custom has them at
-once at the next start, also when the server is away. The file holds song names
-and ids, never your login.
-
-The mod sends a token made from your password and a new random value with each
-request, never the password itself, and doesn't write your login to radio.log.
-The password is readable in subsonic.ini: keep that file private and use a
-separate server account if you can. Outside your home network, use an https://
-address. Windows must trust the server's certificate.
-
-If it doesn't play, search radio.log for "subsonic:". If the server is off, the
-mod tries again every 30 seconds. After a wrong username or password it stops
-until you restart, so your account doesn't get locked. LDAP accounts often can't
-use tokens.
-
-Formats the mod can't play, such as Opus, are converted to MP3 by the server,
-which needs FFmpeg for that. Gonic only converts for apps you've set up: in its
-web page, add an MP3 transcoding profile for the client GTA6CustomRadio.
+  four. Windows N editions may need the Media Feature Pack.
+- Song names: The wheel uses the title and artist tags when available.
+  Otherwise it shows the filename.
+- Folders for stations: sort songs into folders (music\Rock, music\Jazz\Vinyl)
+  and use folder = in a station file.
+- Music kept elsewhere: put a Windows shortcut to that folder in music. Its
+  songs play without being copied.
+- Remove a song: Open Sources > Local Files, select a song, choose Remove song
+  and confirm. The mod moves it to removed-music in your radio folder. To undo,
+  move it back into music.
 
 Jellyfin
 ~~~~~~~~
@@ -211,24 +178,21 @@ http://192.168.1.20:8096, then your Username and Password. Leave Password empty
 for a user without a password. Then restart the game: Jellyfin connects when the
 game starts.
 
-Your Jellyfin sources are on the radio wheel, not in the menu: select Custom,
-then switch to them with Next source (Page Down on the keyboard; on the open
-wheel, X on Xbox or Square on PlayStation). The Jellyfin switch in Sources shows
-the connection's status: how many sources it added, or what went wrong.
+Every station takes songs from Jellyfin as well as from the music folder, unless
+its file says jellyfin = 0. A station's filters work the same on both. The
+Jellyfin switch in Sources shows the connection's status, or what went wrong.
+The mod asks Jellyfin only for what your stations need.
 
 The settings are kept in jellyfin.ini in your radio folder, and you can edit
 that file instead (the key names are in brackets below). The menu leaves your
 other lines in it as they are.
 
-Choose what to add to Custom:
-
 - Jellyfin (enabled=1): off keeps your login and choices for later.
-- Library (library=1) adds Jellyfin Library, all the music the user can see.
-- Shuffle (shuffle=1) adds Jellyfin Shuffle, 500 random songs chosen by the
-  server each time the game starts.
-- Playlists (playlist=*) adds every music playlist as its own source. To choose
-  some, use one playlist=Name line for each in jellyfin.ini; turning Playlists
-  off in the game keeps those. playlist= empty adds none.
+- Jellyfin libraries (library_source=): which of your Jellyfin libraries to take
+  music from, by name as Jellyfin shows them, separated by ;, for example
+  library_source=Music; Vinyl Rips. Empty (or *) takes every music library. A
+  library you name is read whatever its type. A station can narrow this further
+  with its own library_source=.
 - Advanced > Jellyfin > Max bitrate (max_bitrate=) has the server convert songs
   above this many kbit/s to MP3 (32 to 320). 0 (the default) plays them as they
   are.
@@ -237,6 +201,9 @@ Choose what to add to Custom:
 - Advanced > Jellyfin > API key (api_key=) logs in with an API key (Dashboard >
   API Keys) instead of the password. Username still picks whose music and
   playlists play.
+
+The keys library=, shuffle= and playlist= from version 1.9.5 are ignored now:
+station files decide what plays.
 
 The mod sends the password only to log in, once per game start, and doesn't
 write your login to radio.log. The menu shows the password and API key as
@@ -257,10 +224,10 @@ LYRICS
 ------
 
 Turn on Appearance > Show lyrics in Custom Radio Settings. The current synced
-line of the song playing on Custom shows at the bottom of the screen (one line),
-for every source Custom plays. Lyrics come from LRCLIB (https://lrclib.net) and
+line of the song playing on your station shows at the bottom of the screen (one
+line). Lyrics come from LRCLIB (https://lrclib.net) and
 are cached in the lyrics folder beside radio.ini: the first play of a song needs
-internet, and a song, ad or stream without synced lyrics shows nothing. The line
+internet, and a song without synced lyrics shows nothing. The line
 is drawn in its own click-through window, so it stays out of the game's own
 recordings and screenshots.
 
@@ -292,15 +259,16 @@ Next / previous song   End / Home  D-pad Up / Down  D-pad Up / Down
 Play / pause           Pause       -                -
 Rewind / fast-forward  U / O       LT / RT          L2 / R2
 Volume down / up       - / =       B / Y            Circle / Triangle
-Next source            Page Down   X                Square
-Previous source        Page Up     -                -
+Next station           Page Down   X                Square
+Previous station       Page Up     -                -
 
-Keyboard: Only seeking requires the wheel or a supported speaker screen. Song and
-source shortcuts work when Custom is selected nearby. Volume keys always adjust
-Custom.
+Keyboard: Only seeking requires the wheel or a supported speaker screen. Song
+shortcuts work when one of your stations plays nearby. Volume keys always adjust
+your stations. The station shortcuts switch stations only with mode=hotkey or
+mode=radio_off; with your stations on the wheel, pick them there.
 
 Controller: Use the listed buttons with the wheel or speaker screen open. Volume
-buttons adjust Custom or the built-in stations separately, five points per press
+buttons adjust your stations or the built-in stations separately, five points per press
 by default. For optional shortcuts with the wheel closed, see Advanced >
 Controller - Anytime.
 
@@ -308,15 +276,13 @@ DualSense, DualSense Edge and DualShock 4 work directly without DSX or DS4Window
 If your controller appears as an Xbox device, choose PlayStation under Appearance
 > Controller icons. This only changes the prompts.
 
-Previous song: For local, YouTube, Plex, Subsonic and Jellyfin tracks, this
-restarts the current song once you're more than three seconds in. Press again
-near the beginning to go back a song. Spotify handles Previous itself.
+Previous song: This restarts the current song once you're more than three
+seconds in. Press again near the beginning to go back a song.
 
-Seeking: With Custom playing, release the accelerator or brake before using the
+Seeking: With your station playing, release the accelerator or brake before using the
 triggers. A light press or a keyboard step moves one second. A full press moves
 five seconds by default. Adjust Seek step under Controls > Controller - Radio
-wheel. Hold to repeat. Live streams can't seek. Spotify controls depend on the
-player.
+wheel. Hold to repeat.
 
 Rebinding: Select the action under Controls or Advanced > Controller - Anytime.
 Choose Change key or Change button, release the controls, then press your new key
@@ -347,7 +313,7 @@ sits under your right thumb, leaving the D-pad, bumpers (stations) and A / Cross
 Action (wheel open)    Xbox               PlayStation           Keyboard
 ---------------------  -----------------  --------------------  -----------
 Next / previous song   Tap Menu / View    Tap Options / Create  = / -
-Next / previous source Hold Menu / View   Hold Options / Create . / ,
+Next / previous station Hold Menu / View  Hold Options / Create . / ,
                        for 4 s            for 4 s
 Play / pause           Hold RS for 2 s    Hold R3 for 2 s       P
 Repeat song            Hold X for 2 s     Hold Square for 2 s   [
@@ -361,7 +327,7 @@ R3 with play / pause.
 
 A tap changes the song when you let go, so holding never also skips. Change the
 hold times under Controls > Controller - Radio wheel; the controls box shows
-them, for example Next source (hold 4s). Holds work in a car and on foot,
+them, for example Next station (hold 4s). Holds work in a car and on foot,
 with headphones or at a speaker. While a preset is set, the menu shows its
 bindings greyed out; choose Custom to change them. Shuffle and Custom on/off
 stay editable under every preset.
@@ -379,57 +345,53 @@ Match the other stations' volume
   separately.
 
 Play songs in order
-  Turn off Playback > Shuffle for local, YouTube, Plex, Subsonic and Jellyfin
-  tracks. Spotify follows if supported. The shuffle shortcut only changes the
-  current session.
+  Turn off Playback > Shuffle, or put shuffle = 0 in one station's file. The
+  shuffle shortcut only changes the current session.
 
 Repeat a song
   Hold R3 on the radio wheel for 2 seconds while the song plays (X on Xbox,
   Square on PlayStation or [ on keyboard with a controls preset); hold again to
   stop. Playback > Repeat times sets how many more times it plays (0 = until you
-  stop it). Works on every source but live streams.
+  stop it).
 
 Play music kept in another folder
-  Put a Windows shortcut to that folder in the music folder. Its songs play on
-  Custom without being copied.
+  Put a Windows shortcut to that folder in the music folder. Its songs play
+  without being copied.
 
 Resume where I left off when tuning back in
-  Turn off Playback > Radio Clock. By default, track lists keep moving while
-  you're tuned away or out of range. Pausing stops the clock. Spotify and live
-  streams are excluded.
+  Turn off Playback > Radio Clock. By default, a station keeps moving while
+  you're tuned away or out of range. Pausing stops the clock.
 
 Even out quiet and loud songs
-  Playback > Even out song volume is on by default. Custom uses ReplayGain tags or
-  measures the track. Adjust the target under Advanced > Audio. Changes start with
+  Playback > Even out song volume is on by default. The mod uses ReplayGain tags
+  or measures the track. Adjust the target under Advanced > Audio. Changes start with
   the next song.
 
-Hear Custom in other cars
+Hear your station in other cars
   With game audio on, set World > Genre filter to Any taste, then adjust Custom
-  Radio chance. At 10%, about one in ten eligible station choices is Custom. Fixed
+  Radio chance. At 10%, about one in ten eligible station choices is your first
+  station (the one with the lowest order). Fixed
   stations and radios already playing don't change. Choose Off to stop new picks.
 
-Rename the station
-  Edit Appearance > Station name, save and reopen the wheel.
+Rename a station
+  Change name = in its file in the stations folder and restart the game.
 
 Sliders and switches save automatically. Choose Save for text, exact numbers and
 bindings. Restore default resets one setting. Restore all resets only the current
-tab. Both act immediately and leave music and links alone.
+tab. Both act immediately and leave your music, stations and Jellyfin login
+alone.
 
 Restart after editing radio.ini directly. See HELP AND LINKS below for the
 settings reference.
 
-Station logo
+Default logo
 ~~~~~~~~~~~~
 
-The CUSTOM artwork is built in. Put a square logo.png (ideally 256 x 256) beside
+Stations without their own logo show the default one. The CUSTOM artwork is
+built in. Put a square logo.png (ideally 256 x 256) beside
 radio.ini and restart to use your own. To restore the artwork, move your image
 out, keep custom_logo=logo.png and station_icon=-1, then restart. Leave
 custom_logo= empty to use the game's icon instead.
-
-Add logo-off.png beside logo.png (the logo's name with -off) and the wheel shows
-it while Custom isn't the station that plays: with the radio off or on another
-station. Use a square picture without transparent corners. Needs VISE 0.4 or
-later.
 
 Fonts and button icons
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -448,14 +410,16 @@ folder containing your runner executable, paste the path or press B to browse. Y
 can also drag the folder or executable onto the installer. For Larp, the parent
 folder works too.
 
-- Standalone installer: Downloads the latest public radio release each time you
-  run it.
-- ZIP: Installs the radio version you extracted. Keep the installer beside plugins
-  and SOURCE.txt. Running the installer on its own can fetch a different version.
+- ZIP (this edition): Installs the radio version you extracted. Keep the
+  installer beside plugins and SOURCE.txt.
+- Installer on its own: Downloads the latest release of the original mod, not
+  this edition. Don't use it for the Stations edition.
 
-Neither updates the radio in the background. Updates keep your settings, bindings,
-music, logo and YouTube links. Coming from 1.6.x? Use the new installer rather
-than replacing just the ASI so you also get the fonts and icons.
+Neither updates the radio in the background. Updates keep your settings,
+bindings, music, stations, station logos and logo.png. Coming from the original
+mod? Your radio.ini, jellyfin.ini and music stay; settings for the removed
+services are no longer used, and an old youtube.txt, plex.txt or subsonic.ini
+is left alone. To go back, install the original mod over this one.
 
 Which VISE option should I pick?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -536,30 +500,29 @@ Frontier:
 Larp usually keeps its executable in bin. If vodka.exe is in the main folder, look
 for plugins right there.
 
-Back up music, removed-music, radio.ini, youtube.txt, plex.txt, subsonic.ini,
-jellyfin.ini, logo.png and any custom theme files before moving installations.
+Back up music, removed-music, stations, radio.ini, jellyfin.ini, logo.png and
+any custom theme files before moving installations.
 
 Free up space or reset saved playback
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Close the game first.
 
-- cache holds downloaded YouTube songs, the separate cache\plex,
-  cache\subsonic and cache\jellyfin folders and the remembered Subsonic lists.
-  Clear only the cache you want to rebuild. The mod will download those songs
-  again.
-- tools contains YouTube helpers. Missing tools download again if
-  youtube_auto_download=1.
+- cache\jellyfin holds Jellyfin songs that already played. The mod downloads
+  them again when needed.
+- cache\tags.txt remembers the tags of your local songs. Deleting it makes the
+  mod read them again.
+- Folders left by the original mod (cache\plex, cache\subsonic and tools) aren't
+  used by this edition: you can delete them.
 - loudness.txt stores measurements. Deleting it makes the mod measure songs again.
-- state.ini remembers the last station and source. Remove it only to forget those
-  choices.
+- state.ini remembers the last station. Remove it only to forget that choice.
 
 Uninstall
 ~~~~~~~~~
 
 Close the game and choose [2] Uninstall on the first installer screen. Answer No
-to "Delete that folder too?" to keep your songs, settings, links and recoverable
-tracks. VISE stays installed. Frontier keeps its shared profile.
+to "Delete that folder too?" to keep your songs, settings, stations and
+recoverable tracks. VISE stays installed. Frontier keeps its shared profile.
 
 Manual install, update and removal on standalone runners
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -570,23 +533,28 @@ old gta6-fm.asi before starting. The new radio won't load alongside it.
 
 To update, replace gta6-custom-radio.asi in plugins and both custom-index.lsix and
 dj-index.lsix in the radio folder. Copy fonts and radio-menu-theme without
-overwriting personal files. Keep your own radio.ini and youtube.txt.
+overwriting personal files. Keep your own radio.ini, jellyfin.ini and stations
+folder.
 
 To remove the mod by hand, delete only plugins\gta6-custom-radio.asi.
 
 FAQ
 ---
 
-Can I add music while playing? Yes. Add files to music or links under Sources >
-YouTube Links. Plex, Subsonic and Jellyfin configuration changes need a
-restart.
+Can I add music while playing? Yes. Add files to music: they join their
+stations within a few seconds. New or changed station files, station logos and
+Jellyfin settings need a restart.
 
-Can I use Spotify Free? Yes. The mod doesn't require Premium. Ads and Spotify's
-playback rules still apply.
+How many stations can I have? 12 on the wheel. You can keep more files and
+switch them with enabled =.
 
-Can I use a private YouTube playlist? No. Make it unlisted or public first.
+Can a song be on two stations? Yes, it plays on every station it matches.
 
-Can I use my own logo? Yes. Put logo.png next to radio.ini and restart.
+Can I use my own logo? Yes. Give each station a picture with the same name as
+its file, or put logo.png next to radio.ini for all of them.
+
+Where did YouTube, Spotify, Plex and Subsonic go? This edition plays local
+music and Jellyfin only. Install the original mod for those.
 
 Will an update delete my music or settings? No. Use Install / Update, not
 Uninstall.
@@ -619,15 +587,29 @@ Custom Radio Settings opens the normal Settings, or nothing
 HUD text is small or in a plain font
   Custom Radio 1.9.2 or older with VISE 0.5 or newer. Update Custom Radio.
 
-No Custom station
-  Get out of the car and back in. Check wheel: lines in radio.log and look for an
-  old gta6-fm.asi.
+Your stations aren't on the wheel
+  Get out of the car and back in. Check wheel: and custom-radio: lines in
+  radio.log and look for an old gta6-fm.asi. Is the file in stations, ending in
+  .ini, with enabled = 1? Did you restart the game?
+
+Only some stations are on the wheel
+  12 at most: radio.log names the ones left out. Lower order puts a station
+  first.
+
+A station is silent
+  Search radio.log for its name: it shows how many songs it found and any line
+  it didn't understand. Check its filters, and that its songs have the tags you
+  filter on.
+
+A station has the wrong logo
+  Is the picture in stations, named like the file (or as icon = says)? radio.log
+  says which picture each station shows.
 
 No sound
-  Check the selected source, Custom volume and the game's Media volume. For a
+  Check the station, the radio volume and the game's Media volume. For a
   speaker, also check its own volume.
 
-No Local Music source
+No local songs
   Put a supported song in the active profile's music folder. Wait a few seconds
   and refresh Sources > Local Files.
 
@@ -640,17 +622,9 @@ Black screen while loading
   Close the game, try custom_text=0 in radio.ini and restart. This disables custom
   station text.
 
-YouTube won't play
-  Check link visibility and internet access, then look for youtube: in the log.
-  Check youtube_auto_update=1, restart and retry the link.
-
-Spotify isn't detected
-  Play a song and check Windows media controls. If 0x80070422 appears in the log,
-  a required service may be disabled. Check Windows' Now Playing Session Manager
-  (NPSMSvc).
-
-Spotify is silent after quitting
-  Play a song and check Spotify's volume and mute switch in Windows Volume Mixer.
+Jellyfin songs don't play
+  See the status under Sources > Jellyfin and jellyfin: lines in radio.log.
+  Check library_source names against your Jellyfin libraries.
 
 Missing progress bar or legend
   In Appearance, check Show progress bar and Show radio controls. Check
@@ -666,9 +640,9 @@ Can't rebind in the menu
   A controls preset owns every binding. Set Controls > Controls preset to
   Custom and restart.
 
-New settings are missing from radio.ini
+New settings are missing from radio.ini, or no stations folder
   The mod adds them when it starts. If they're still missing, the installer ran
-  on its own and fetched the public release instead of the build you extracted.
+  on its own and fetched the original mod instead of the build you extracted.
   Run it from the extracted folder, beside plugins and SOURCE.txt.
 
 Inputs happen twice
@@ -683,27 +657,29 @@ run and radio.log.1 keeps the previous non-empty log. Another restart can replac
 it. If there's no radio log, send vise.log from beside your standalone runner
 executable.
 
-Report a problem with your runner, VISE and radio versions, the source, steps and
-symptoms. For cuts or crackling, include the track and approximate time. For
-missing or overlapping UI, include a screenshot and HUD size. Remove private
-details. Never post tokens, plex.txt, subsonic.ini or jellyfin.ini.
+This edition is a fork, so please don't report its problems to the original
+mod's authors. When you describe a problem, include your runner, VISE and radio
+versions, the station file, steps and symptoms. For missing or overlapping UI,
+include a screenshot and HUD size. Remove private details. Never post
+jellyfin.ini or tokens.
 
 KNOWN LIMITATIONS
 -----------------
 
 - The radio indexes target GTA VI 1.0.2.1. Other game revisions may not work.
-- Linux and Proton support is incomplete. Spotify needs a small program running next
-  to the game: see plugins\gta6-custom-radio\linux-bridge\README.txt. YouTube and
-  switching apps can behave differently.
+- Several stations on the wheel are new in this edition and haven't been tested
+  in the game yet. If the wheel misbehaves, radio.log has wheel: lines saying
+  what happened; try fewer stations (enabled = 0).
+- Other drivers, shops and clubs only pick your first station.
+- Linux and Proton support is incomplete. Switching apps can behave differently.
 - Some players report brief cuts or crackling. We're investigating.
-- You may hear a moment of the original song before Custom takes over. Nearby Back
-  Country radios can lose DJ lines or swap audio with Custom when both play the
-  same recording.
+- You may hear a moment of the original song before your station takes over.
+  Nearby Back Country radios can lose DJ lines or swap audio with your stations
+  when both play the same recording.
 - Linked music folders support playback but not in-game removal.
 - Some runners need the alternate settings panel instead of the native pause menu.
 - Controller wheel controls need D-pad Left held down. The game's single-press
   radio wheel option isn't supported for them yet.
-- The Spotify web player doesn't get game audio effects.
 
 CREDITS
 -------
@@ -716,6 +692,15 @@ design all come from GTA6-FM. The audio decoders (dr_mp3, dr_flac, dr_wav by Dav
 Reid, stb_vorbis by Sean Barrett) come with his project. It runs on VISE by
 letilav0:
 https://github.com/letilav0/VISE
+
+This edition
+~~~~~~~~~~~~
+
+The Stations edition (several stations on the wheel, station files, station
+logos, Jellyfin library_source) was written for this fork. slopcast by
+isidrosantiago (https://github.com/isidrosantiago/slopcast) helped with ideas:
+its notes on how the game's radio wheel keeps its stations, names and logos
+showed what to look for. No slopcast code is in this mod.
 
 Contributors
 ~~~~~~~~~~~~
@@ -751,10 +736,9 @@ Mbappinho
 
 HELP AND LINKS
 --------------
-https://github.com/Sleepsong/GTA-6-Custom-Radio-Station
-https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/main/SETTINGS.md
-https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/main/docs/pause-row.md
-https://github.com/kunaiss/GTA-6-Custom-Radio-Station/issues
+https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/tree/multi-station
+https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/multi-station/SETTINGS.md
+https://github.com/Sleepsong/GTA-6-Custom-Radio-Station/blob/multi-station/docs/pause-row.md
 
 See SOURCE.txt for the matching source. See LICENSE-NativeUI.txt and
 LICENSE-MinHook.txt for the included components.

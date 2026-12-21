@@ -6,7 +6,7 @@
 // and then find the audRadioStation whose asset is that settings object. Custom's settings object
 // is the plugin's own copy (not in the metadata files), so that lookup returned null and the game
 // could never tune to Custom by name. This hooks 0x4E7E0F0 and answers ONLY for
-// (kCustomHash, type 0x36); every other lookup goes to the game unchanged.
+// (a station's hash, type 0x36), one settings copy per station; every other lookup goes to the game unchanged.
 
 #include "meta_hook.hpp"
 #include "wheel_inject.hpp"
@@ -28,13 +28,14 @@ constexpr uint32_t kTypeRadioStationSettings = 0x36;
 
 using MetaLookupFn = void*(__fastcall*)(void* store, uint32_t hash, uint32_t type);
 MetaLookupFn g_orig = nullptr;
-std::atomic<void*> g_custom_settings{nullptr};
+std::atomic<void*> g_custom_settings[kMaxCustomSlots] = {};
 bool g_installed = false;
 
 void* __fastcall detour(void* store, uint32_t hash, uint32_t type)
 {
-    if (hash == kCustomHash && type == kTypeRadioStationSettings) {
-        if (void* s = g_custom_settings.load()) return s;
+    if (type == kTypeRadioStationSettings) {
+        if (const int slot = custom_slot_of(hash); slot >= 0)
+            if (void* s = g_custom_settings[slot].load()) return s;
     }
     return g_orig(store, hash, type);
 }
@@ -80,10 +81,13 @@ bool meta_hook_install(LogFn L)
     DWORD tmp;
     VirtualProtect(target, 16, old, &tmp);
     g_installed = true;
-    L("meta: hooked audio metadata lookup at game+%X (answers only for Custom)", (unsigned)kMetaLookupRva);
+    L("meta: hooked audio metadata lookup at game+%X (answers only for the stations)", (unsigned)kMetaLookupRva);
     return true;
 }
 
-void meta_hook_set_custom_settings(void* settings) { g_custom_settings = settings; }
+void meta_hook_set_custom_settings(int slot, void* settings)
+{
+    if (slot >= 0 && slot < kMaxCustomSlots) g_custom_settings[slot] = settings;
+}
 
 } // namespace fm

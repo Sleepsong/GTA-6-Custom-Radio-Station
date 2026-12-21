@@ -1957,8 +1957,8 @@ mod tests {
         assert_eq!(dispatch(&s, 10, 3, DEFAULT_ALL, false), Post(9, 4, 42));
         assert_eq!(dispatch(&s, 10, 0, BACK, false), Pass);
         assert_eq!(dispatch(&s, 11, 1, ACCEPT, false), Pass);
-        // Regression: the first two rows are Local Files and YouTube Links.
-        // The Spotify toggle in the next section must not launch either.
+        // Regression: the first two rows are action buttons (such as Local Files).
+        // The toggle in the next section must not launch either.
         s.rows[0] = row(2, 0, ENABLED);
         s.rows[1] = row(2, 0, ENABLED);
         s.rows[2] = row(0, 0, HIDDEN);

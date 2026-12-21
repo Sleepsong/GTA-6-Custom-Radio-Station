@@ -29,9 +29,7 @@ static std::string get(const fs::path &p) {
 #include "menu_capture_checks.inc"
 #include "menu_desktop_checks.inc"
 #include "menu_local_files_checks.inc"
-#include "menu_cache_live_checks.inc"
 #include "menu_level_live_checks.inc"
-#include "menu_spotify_live_checks.inc"
 #include "menu_jellyfin_live_checks.inc"
 #include "menu_focus_live_checks.inc"
 #include "menu_pause_checks.inc"
@@ -166,16 +164,6 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(!fs::exists(root));
     fs::create_directories(root / L"music");
     {
-        const auto ini = root / L"vehicle-options.ini";
-        put(ini, "mode=wheel\n");
-        const auto defaults = load_config(ini.wstring());
-        REQUIRE(!defaults.spotify_auto_car && !defaults.spotify_keep_pause && defaults.spotify_exit_y);
-        put(ini, "spotify_auto_car=1\nspotify_keep_pause=1\nspotify_exit_y=0\n");
-        const auto changed = load_config(ini.wstring());
-        REQUIRE(changed.spotify_auto_car && changed.spotify_keep_pause && !changed.spotify_exit_y);
-        fs::remove(ini);
-    }
-    {
         const auto current=root/L"radio.log", previous=root/L"radio.log.1";
         const auto read=[](const fs::path& p){
             std::ifstream in(p);std::string s;std::getline(in,s);return s;
@@ -206,20 +194,20 @@ int wmain(int argc, wchar_t **argv) {
     const std::string hidden = "mode=wheel\r\nsilence_clone=0 ; user override\r\n"
                                "outside_volume=0.42\r\nplay_from_radios=0\r\nforeign=yes\r\n";
     put(root / L"radio.ini", "; preserve\r\nvolume=35\r\nkey_menu=F7\r\npad_menu=CREATE+R3\r\n" + hidden);
-    const std::string a = "https://youtu.be/a", b = "https://youtu.be/b", c = "https://youtu.be/c";
-    put(root / L"youtube.txt", "# keep\r\nFirst=" + a + "\r\nSecond=" + b + "\r\n");
     put(root / L"music" / L"untouched.mp3", "sentinel");
-    // Plex also uses the engine's track-list flag, but must not be treated as a YouTube link.
-    std::vector<fm::Station> st = {{L"Local Music", ""}, {L"Plex Library", "plex:library", true},
-                                   {L"same", a, true}, {L"same", b, true}};
-    g_engine.start(&logf, st, {}, false, 35, 2);
+    // Four stations, as if read from the stations folder (station i is wheel slot i).
+    g_stations.clear();
+    for (const char* file : {"Custom.ini", "Rock.ini", "Jazz.ini", "Pop.ini"}) g_stations.push_back(fm::parse_station(file, ""));
+    std::vector<fm::Station> st;
+    for (size_t i = 0; i < g_stations.size(); ++i) {
+        st.push_back({widen(g_stations[i].shown_name())});
+        source_ids[i] = "station:" + fm::lower_ascii(g_stations[i].file);
+    }
+    g_engine.start(&logf, st, false, 35, 2);
     struct Guard {
         ~Guard() { g_engine.stop(); }
     } guard;
     setup_radio_menu();
-    g_yt_known = {a, b};
-    g_yt_station = {{a, 2}, {b, 3}};
-    g_has_local = true;
     // Removed menu bindings are not generated on either first install or upgrade.
     const auto defaults = fm::menu::values(kDefaultIni);
     REQUIRE(defaults.at("station_icon")=="-1" && defaults.at("custom_logo")=="logo.png");
@@ -251,7 +239,9 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(Config{}.radio_clock && !Config{}.pause_unfocused);
     REQUIRE(defaults.at("radio_clock")=="1" && defaults.at("pause_when_unfocused")=="0");
     REQUIRE(defaults.at("volume") == "90" && defaults.at("now_playing") == "1");
-    REQUIRE(defaults.count("key_add_youtube") == 0 && defaults.count("pad_add_youtube") == 0);
+    for (const char* gone : {"key_add_youtube", "pad_add_youtube", "station_name", "spotify", "youtube_cache_mb", "tidal",
+                             "apple_music", "soloist_game_volume", "spotify_auto_car", "hide_uninstalled"})
+        REQUIRE(defaults.count(gone) == 0 && !fm::menu::field(gone));
     REQUIRE(!Config{}.key_toggle && !Config{}.pad_pause && !Config{}.pad_next_track && !Config{}.pad_prev_track);
     for(auto key:{"key_toggle","pad_pause","pad_next_track","pad_prev_track"})
         REQUIRE(defaults.at(key).empty() && fm::menu::field(key)->def.empty());
@@ -360,112 +350,34 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(check_desktop_input() == 0);
     g_menu.open();
     REQUIRE(g_menu.view().title=="Playback & volume" && g_menu.switch_tab(1));
-    REQUIRE(g_menu.view().rows[0]=="Local Files" && g_menu.view().rows[1]=="YouTube Links");
+    REQUIRE(g_menu.view().rows[0]=="Local Files");
     // Test a real folder-open request only in explicitly selected smoke runs.
     if (argc >= 3) {
         g_menu.choose();g_menu.choose();
         REQUIRE(g_menu.message == "Opened your music folder.");g_menu.back();
     }
-    g_menu.move(1);
-    g_menu.choose();
-    REQUIRE(g_menu.view().rows.size()==3); // Add and the two links.
-    g_menu.move(2);
-    g_menu.choose();
-    REQUIRE(g_menu.view().detail == b);
-    REQUIRE(g_menu.view().rows[g_menu.view().selected]=="Keep link");
-    g_menu.choose(); // Confirming before focusing Remove leaves the link in place.
-    REQUIRE(get(root / L"youtube.txt").find(b) != std::string::npos);
-    g_menu.choose(); // "Keep link" returned to the previously selected link.
-    g_menu.move(1);  // Focus Remove link.
-    g_menu.choose();
-    REQUIRE(get(root / L"youtube.txt").find(b) == std::string::npos);
-    check_youtube_txt();  // menu changes reconcile via the same path as external edits
-    REQUIRE(g_engine.station_index() == 2 && g_engine.station_count() == 4 &&
-            g_engine.visible_count() == 3 && g_engine.station_off(3));
-
-    // Remove the selected source: retain slot indices, keep non-YouTube sources and media.
-    g_user_paused = true;
-    (void)g_menu.act.remove(a);
-    REQUIRE(get(root / L"youtube.txt") == "# keep\r\n");
-    check_youtube_txt();
-    REQUIRE(g_engine.station_index() == 0 && g_engine.station_count() == 4 && g_engine.visible_count() == 2);
-    REQUIRE(g_engine.station_off(2) && !g_engine.station_off(1) && g_engine.station_name(1) == L"Plex Library");
+    g_menu.close();
+    // The station played last is kept by its file, not its place: another station added in front doesn't move it.
+    REQUIRE(g_engine.station_index() == 2);
+    remember_source();
+    REQUIRE(g_saved_station == 2 && g_saved_source == "Jazz" && g_saved_id == "station:jazz.ini");
+    g_saved_id.clear(); g_saved_source.clear(); g_saved_station = -1;
+    load_state();
+    REQUIRE(g_saved_id == "station:jazz.ini" && g_saved_source == "Jazz");
+    {
+        std::vector<fm::Station> more = {{L"Blues"}, {L"Custom"}, {L"Rock"}, {L"Jazz"}, {L"Pop"}};
+        const auto ids = source_ids;
+        source_ids[0] = "station:blues.ini";
+        for (size_t i = 0; i < 4; ++i) source_ids[i + 1] = ids[i];
+        REQUIRE(initial_source(more) == 3);
+        const auto saved_id = g_saved_id, saved_source = g_saved_source;
+        g_saved_id = "station:gone.ini"; g_saved_source = "Gone";
+        REQUIRE(initial_source(more) == 0);   // a station that has gone: the first one
+        g_saved_id = saved_id; g_saved_source = saved_source;
+        source_ids = ids;
+    }
     REQUIRE(get(root / L"music" / L"untouched.mp3") == "sentinel");
-    REQUIRE(g_saved_station == 0 && g_saved_source == "Local Music");
-    REQUIRE(g_user_paused); // automatic fallback does not resume playback
-    g_user_paused = false;
-
-    // Reject lookalikes without touching the playlist. Save a valid clipboard URL without starting the
-    // fetcher here; the watcher will reactivate the previously seeded slot, just like an external edit.
-    const auto empty_links = get(root / L"youtube.txt");
-    (void)add_youtube_link_from_menu("https://youtube.com@fake.test/x");
-    REQUIRE(get(root / L"youtube.txt") == empty_links);
-    (void)add_youtube_link_from_menu(a);
-    const auto stored = get(root / L"youtube.txt");
-    REQUIRE(stored.rfind(empty_links, 0) == 0 && stored.find(a) != stored.npos);
-    (void)add_youtube_link_from_menu(a);
-    REQUIRE(get(root / L"youtube.txt") == stored);
-    check_youtube_txt();
-    REQUIRE(g_engine.station_count() == 4 && !g_engine.station_off(2) && g_engine.visible_count() == 3);
-
-    // Direct disk edits remain supported: re-enable B, then remove it again, without using the menu.
-    put(root / L"youtube.txt", stored + "Back=" + b + "\r\n");
-    reload_youtube_txt();
-    REQUIRE(g_engine.visible_count() == 4 && !g_engine.station_off(3) && g_yt_station.at(b) == 3);
-    put(root / L"youtube.txt", stored);
-    reload_youtube_txt();
-    REQUIRE(g_engine.visible_count() == 3 && g_engine.station_off(3));
-
-    // Model a newly read URL and an outdated completion for the same URL, without network.
-    fm::YtTrack track{};
-    track.title = "sample";
-    put(root / L"youtube.txt", stored + c + "\r\n");
-    g_yt_known.push_back(c);
-    g_yt_tickets[c] = 11;
-    g_yt_added.push_back({c, "outdated", {track}, 10});
-    g_yt_reading = 1;
-    take_added_youtube();
-    REQUIRE(!g_yt_station.count(c) && g_engine.station_count() == 4);
-    g_yt_added.push_back({c, "newest", {track}, 11});
-    g_yt_reading = 1;
-    take_added_youtube();
-    REQUIRE(g_engine.station_count() == 5 && g_yt_station.at(c) == 4 && g_engine.station_name(4) == L"newest");
-    REQUIRE(!fm::yt_started());
-
-    // Menus retain the raw URL/file, but identify share vs watch links by video/playlist.
-    const auto before_alias=get(root/L"youtube.txt");
-    REQUIRE(add_youtube_link_from_menu("https://www.youtube.com/watch?v=c&si=ignored").find("already saved")!=std::string::npos);
-    REQUIRE(get(root/L"youtube.txt")==before_alias);
-    REQUIRE(youtube_status(c)=="Ready");
-    g_engine.set_tracks(4,{});
-    REQUIRE(youtube_status(c)=="Failed");
-    const auto slots=g_engine.station_count();
-    int queued=0;
-    auto fake_queue=[&](const fm::Station &s) {
-        ++queued; g_yt_tickets[youtube_key(s.url)]=12; ++g_yt_reading;
-    };
-    REQUIRE(retry_youtube_link(c,fake_queue)=="Checking the link again.");
-    REQUIRE(youtube_status(c)=="Checking");
-    REQUIRE(retry_youtube_link(c,fake_queue)!="Checking the link again." && queued==1);
-    g_yt_added.push_back({c,"same slot",{track},12}); take_added_youtube();
-    REQUIRE(youtube_status(c)=="Ready" && g_engine.station_count()==slots && get(root/L"youtube.txt")==before_alias);
-    const std::string missing="https://youtu.be/fresh";
-    put(root/L"youtube.txt",before_alias+missing+"\n");
-    g_yt_known.push_back(missing); g_yt_tickets[missing]=13; ++g_yt_reading;
-    g_yt_added.push_back({missing,"",{},13}); take_added_youtube();
-    REQUIRE(youtube_status(missing)=="Failed" && g_engine.station_count()==slots);
-    REQUIRE(retry_youtube_link(missing,fake_queue)=="Checking the link again.");
-    put(root/L"youtube.txt",before_alias); REQUIRE(reload_youtube_txt());
-    g_yt_added.push_back({missing,"stale",{track},12}); take_added_youtube();
-    REQUIRE(!g_yt_station.count(missing) && !g_yt_failed.count(missing) && !g_yt_tickets.count(missing) && !fm::yt_started());
-    const std::string aliases="# retained\r\nOne=https://youtu.be/AbCdEfGhI12?si=x\r\nTwo=https://music.youtube.com/watch?v=AbCdEfGhI12\r\nPlaylist=https://www.youtube.com/watch?v=AbCdEfGhI12&list=PL1\r\n";
-    put(root/L"aliases.txt",aliases);
-    const auto distinct=load_youtube((root/L"aliases.txt").wstring());
-    REQUIRE(distinct.size()==2 && distinct[0].name==L"One" && distinct[0].url=="https://youtu.be/AbCdEfGhI12?si=x");
-    REQUIRE(fm::menu::without_link(aliases,distinct[0].url)=="# retained\r\nPlaylist=https://www.youtube.com/watch?v=AbCdEfGhI12&list=PL1\r\n");
-    REQUIRE(fm::menu::youtube_identity(distinct[1].url)==fm::menu::youtube_identity("https://youtube.com/playlist?list=PL1"));
-    REQUIRE(fm::menu::youtube_identity("https://www.youtube.com/feed/subscriptions").empty());
-    std::cout<<"YouTube identity, source status, retry, stable slots and stale completions passed without network.\n";
+    std::cout<<"PASS stations: the last one played is kept by its file name.\n";
 
     REQUIRE(defaults.at("pad_wheel_next_track")=="UP" && defaults.at("pad_wheel_prev_track")=="DOWN");
     REQUIRE(upgrade_config.pad_wheel_next_track==parse_pad("UP") && upgrade_config.pad_wheel_prev_track==parse_pad("DOWN"));
@@ -507,62 +419,6 @@ int wmain(int argc, wchar_t **argv) {
                 shown.find("pad_wheel_vol_up")==shown.end());
         std::cout<<"PASS controls preset: menu shows the preset, saves it for the next start and refuses to rebind; custom restores the lines.\n";
     }
-    {
-        // YouTube preload: saves live, never more than the cache, and a smaller cache lowers it.
-        const auto ini=root/L"radio.ini";
-        const auto before=get(ini);
-        const auto kept=g_cfg;
-        put(ini,fm::menu::edited(fm::menu::edited(before,"youtube_cache_mb","2048"),"youtube_preload_mb","500"));
-        g_cfg.yt_cache_mb=2048;
-        const auto& mode=*fm::menu::field("youtube_preload");
-        const auto& size=*fm::menu::field("youtube_preload_mb");
-        const auto& cache=*fm::menu::field("youtube_cache_mb");
-        auto saved=[&](const char* key){return fm::menu::values(get(ini)).at(key);};
-        const auto refused=save_option(size,"500","3000");
-        REQUIRE(refused.find("cache size (2048 MiB)")!=std::string::npos && saved("youtube_preload_mb")=="500");
-        REQUIRE(save_option(mode,"off","size").empty() && g_cfg.yt_preload==2);
-        REQUIRE(save_option(size,"500","1500").empty() && g_cfg.yt_preload_mb==1500);
-        REQUIRE(save_option(cache,"2048","1024").empty() && g_cfg.yt_cache_mb==1024);
-        REQUIRE(saved("youtube_preload_mb")=="1024" && g_cfg.yt_preload_mb==1024);
-        REQUIRE(save_option(cache,"1024","0").empty() && saved("youtube_preload_mb")=="1024");
-        REQUIRE(!save_options({{&cache,"0","512"},{&size,"1024","600"}}).empty() && saved("youtube_cache_mb")=="0");
-        REQUIRE(save_options({{&cache,"0","512"},{&size,"1024","512"}}).empty() && g_cfg.yt_preload_mb==512);
-        REQUIRE(save_option(mode,"size","songs").empty() && g_cfg.yt_preload==1);
-        REQUIRE(parse_config("youtube_preload=SIZE\nyoutube_preload_songs=5000\nyoutube_preload_mb=1\n").yt_preload==2);
-        REQUIRE(parse_config("youtube_preload_songs=5000\nyoutube_preload_mb=1\n").yt_preload_songs==1000);
-        REQUIRE(parse_config("youtube_preload_mb=1\n").yt_preload_mb==50 && Config{}.yt_preload==0);
-        put(ini,before);
-        g_cfg=kept;
-        fm::yt_set_cache_limit(g_cfg.yt_cache_mb);
-        fm::yt_set_preload(g_cfg.yt_preload,g_cfg.yt_preload_songs,g_cfg.yt_preload_mb);
-        std::cout<<"PASS YouTube preload: saves live, stays within the cache and follows a smaller cache.\n";
-    }
-    // Test both real Windows event names, live fields and failed-save isolation.
-    {
-        const auto ini=root/L"radio.ini";
-        const auto before=get(ini);
-        const auto kept=g_cfg;
-        const auto pid=std::to_wstring(GetCurrentProcessId());
-        HANDLE vol=CreateEventW(nullptr,FALSE,FALSE,(L"Local\\CustomRadio.Soloist.Level."+pid).c_str());
-        HANDLE restore=CreateEventW(nullptr,FALSE,FALSE,(L"Local\\CustomRadio.Soloist.Restore."+pid).c_str());
-        REQUIRE(vol && restore);
-        put(ini,kDefaultIni);
-        REQUIRE(defaults.at("soloist_prepare_early")=="1" && defaults.at("soloist_game_volume")=="75");
-        REQUIRE(save_option(*fm::menu::field("soloist_game_volume"),"75","64").empty());
-        REQUIRE(g_cfg.soloist_game_volume==64 && WaitForSingleObject(vol,0)==WAIT_OBJECT_0);
-        REQUIRE(WaitForSingleObject(restore,0)==WAIT_TIMEOUT);
-        REQUIRE(save_option(*fm::menu::field("soloist_restore_volume"),"1","0").empty());
-        REQUIRE(!g_cfg.soloist_restore_volume && WaitForSingleObject(restore,0)==WAIT_OBJECT_0);
-        REQUIRE(WaitForSingleObject(vol,0)==WAIT_TIMEOUT);
-        REQUIRE(!save_option(*fm::menu::field("soloist_game_volume"),"75","99").empty());
-        REQUIRE(g_cfg.soloist_game_volume==64 && WaitForSingleObject(vol,0)==WAIT_TIMEOUT);
-        REQUIRE(save_option(*fm::menu::field("soloist_volume_mode"),"limit","unmanaged").empty());
-        REQUIRE(g_cfg.soloist_volume_mode=="unmanaged" && WaitForSingleObject(vol,0)==WAIT_OBJECT_0);
-        CloseHandle(vol);
-        CloseHandle(restore);
-        put(ini,before);
-        g_cfg=kept;
-    }
     // Settings save updates the live value but not other pending or unrelated keys.
     REQUIRE(save_option(*fm::menu::field("volume"), "35", "64").empty());
     REQUIRE(g_engine.volume() == 64);
@@ -582,9 +438,6 @@ int wmain(int argc, wchar_t **argv) {
     // An old INI may still contain obsolete keys. They are inert and ordinary
     // option edits must not rewrite unrelated entries on disk.
     REQUIRE(get(root / L"radio.ini").find("key_menu=F7\r\npad_menu=CREATE+R3")!=std::string::npos);
-    REQUIRE(save_option(*fm::menu::field("station_name"), "Custom", narrow(L"FM \u0416")).empty());
-    REQUIRE(get(root / L"radio.ini").find(narrow(L"FM \u0416")) != std::string::npos);
-    REQUIRE(g_cfg.station_name==narrow(L"FM \u0416"));
     REQUIRE(save_option(*fm::menu::field("song_lines"),"1","0").empty() && !g_cfg.song_lines);
     REQUIRE(save_option(*fm::menu::field("world_share"),"10","22").empty() && g_cfg.world_share==22);
     REQUIRE(save_option(*fm::menu::field("world_genre"),"any","none").empty() && g_cfg.world_genre=="none");
@@ -614,20 +467,7 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(g_engine.volume()==65 && get(root/L"radio.ini")==fm::menu::edited(saved,"volume","65"));
     g_menu.back();
     g_menu.close();
-    // Removing the last source leaves an empty Local Music, not a hidden playing YouTube slot.
-    g_engine.stop();
-    g_engine.start(&logf, {{L"Last", a, true}}, {}, false, 35, 0);
-    g_has_local = false;
-    g_yt_known = {a};
-    g_yt_station = {{a, 0}};
-    g_yt_tickets.clear();
-    put(root / L"youtube.txt", "Last=" + a + "\r\n");
-    (void)g_menu.act.remove(a);
-    check_youtube_txt();
-    REQUIRE(g_has_local && g_engine.visible_count() == 1 && g_engine.station_count() == 2 && g_engine.station_off(0));
-    REQUIRE(g_engine.station_name(g_engine.station_index()) == L"Local Music");
     REQUIRE(check_local_library(root)==0);
-    REQUIRE(check_cache_live(root)==0);
     REQUIRE(check_menu_level_live(root)==0);
     fm::level_start(nullptr,(root/L"level").wstring(),{true,-12,false},{});
     const bool level_saved = save_option(*fm::menu::field("level_mode"),"track","album").empty() &&
@@ -635,17 +475,11 @@ int wmain(int argc, wchar_t **argv) {
         fm::level_track_config().album && fm::level_track_config().target==-15 &&
         save_option(*fm::menu::field("level_songs"),"1","0").empty() && !fm::level_track_config().on;
     fm::level_stop(); REQUIRE(level_saved);
-    REQUIRE(check_spotify_live(root)==0);
     REQUIRE(check_jellyfin_live(root)==0);
-    // The off logo: "<logo>-off.png" beside the logo, only while it is there.
-    REQUIRE(fm::logo_off_file((root / L"logo.png").wstring()).empty());
-    put(root / L"logo-off.png", "png");
-    REQUIRE(fm::logo_off_file((root / L"logo.png").wstring()) == (root / L"logo-off.png").wstring());
-    put(root / L"art.v2-off.png", "png");
-    REQUIRE(fm::logo_off_file((root / L"art.v2.jpg").wstring()) == (root / L"art.v2-off.png").wstring());
-    fs::remove(root / L"logo-off.png");
-    fs::remove(root / L"art.v2-off.png");
-    std::cout << "PASS: menu navigation, cancel, v1.6.1 settings migration, Now Playing, stable sources, "
-                 "clipboard/file YouTube edits, stale completions, empty library, no network.\n";
+    // Station icons: each station's own picture, as a texture of its own.
+    REQUIRE(fm::station_logo_asset(0) == fm::ui_texture_key("gta6cr/station_1"));
+    REQUIRE(fm::station_logo_asset(11) == fm::ui_texture_key("gta6cr/station_12") && fm::station_logo_asset(0) != fm::kCustomLogoAsset);
+    std::cout << "PASS: menu navigation, cancel, v1.6.1 settings migration, Now Playing, stations kept by file name, "
+                 "station icons, no network.\n";
     return 0;
 }

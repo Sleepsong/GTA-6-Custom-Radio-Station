@@ -1,7 +1,5 @@
 // server_music.cpp  --  HTTP and the song cache shared by the music servers (see server_music.hpp).
 #include "server_music.hpp"
-#include "plex.hpp"
-#include "subsonic.hpp"
 #include "jellyfin.hpp"
 
 #include <windows.h>
@@ -217,7 +215,7 @@ void SongCache::stop()
     if (thread_.joinable()) thread_.join();
 }
 
-std::wstring SongCache::base(const std::string& id) const   // "plex-123" -> <dir>\123
+std::wstring SongCache::base(const std::string& id) const   // "jellyfin-123" -> <dir>\123
 {
     return dir_ + L"\\" + server::widen(id.substr(prefix_.size()));
 }
@@ -336,9 +334,28 @@ void SongCache::fetch_now(const std::string& id)
 
 SongCache* server_songs(const std::string& id)
 {
-    for (SongCache* c : {&plex_songs(), &subsonic_songs(), &jellyfin_songs()})
-        if (c->owns(id)) return c;
-    return nullptr;
+    SongCache& c = jellyfin_songs();
+    return c.owns(id) ? &c : nullptr;
+}
+
+bool song_cached(const std::string& id, std::wstring& path)
+{
+    SongCache* c = server_songs(id);
+    return c && c->cached(id, path);
+}
+
+bool song_downloading(const std::string& id)
+{
+    SongCache* c = server_songs(id);
+    return c && c->downloading(id);
+}
+
+void song_prefetch(const std::vector<std::string>& ids)
+{
+    std::vector<std::string> mine;
+    for (const auto& id : ids)
+        if (!id.empty() && server_songs(id)) mine.push_back(id);
+    if (!mine.empty()) jellyfin_songs().prefetch(mine);
 }
 
 } // namespace fm
