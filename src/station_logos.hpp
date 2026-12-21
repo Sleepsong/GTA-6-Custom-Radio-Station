@@ -1,9 +1,10 @@
 // station_logos.hpp  --  each station's logo on the radio wheel, through VISE's pictures.
 //
 // A station with an icon (icon= in its file, or a picture named like the file) gets a wheel record whose texture
-// is the key of a picture of ours named gta6cr/station_<n>: VISE keys a picture by its name the way the game keys
-// its UI textures, and puts it into the game's texture store (picture_load, VISE 0.4 and later), so the game finds
-// it as it finds a VISE phone app's icon. Stations without an icon show the default logo: Thrillbilly Mud Club
+// is the key of a picture of ours named gta6cr/station_<n>, once VISE has that picture (picture_load, VISE 0.4 and
+// later): VISE's picture override answers the wheel's ask for that texture with the picture, as it does a VISE
+// phone app's icon. Until then, and when VISE's status line says its override isn't on, the station shows the
+// default logo. Stations without an icon show the default logo: Thrillbilly Mud Club
 // Radio's logo (radio_mudclub), a texture the game has, which VISE answers with custom_logo= from radio.ini (or the
 // bundled CUSTOM artwork) through picture_bind.
 //
@@ -74,7 +75,7 @@ std::wstring vise_scripts_folder();
 
 // Once, at the start: the default logo (empty: the CUSTOM artwork) and each station's icon (icons[i] for the
 // station in slot i; empty: it shows the default logo). False when this VISE has no game UI pictures at all.
-// The stations whose icon VISE will show get their wheel record's texture set (wheel_set_logo) right away.
+// Each station keeps the default logo until VISE has its picture (station_logos_tick).
 bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons);
 // VISE can't show the default logo: the plugin's own logo hook (custom_logo.hpp) takes over.
 bool station_logos_failed();

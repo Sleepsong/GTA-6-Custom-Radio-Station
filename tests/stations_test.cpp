@@ -386,7 +386,7 @@ void icon_tests()
     // No icon=: a picture named like the file, in the stations folder.
     auto c = fm::station_icon_candidates(fm::parse_station("Rock Radio.ini", ""), st, radio);
     CHECK(!c.empty() && c[0] == st + "\\Rock Radio.png");
-    CHECK(c.size() == std::size(fm::kPictureExtensions));
+    CHECK(c.size() == std::size(fm::kPictureExtensions) + 1 && c.back() == st + "\\Rock Radio");   // last: no extension
     // icon= with an extension: the stations folder, then the radio folder.
     c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = logos/Rock.PNG"), st, radio);
     CHECK(c.size() == 2 && c[0] == st + "\\logos\\Rock.PNG" && c[1] == radio + "\\logos\\Rock.PNG");

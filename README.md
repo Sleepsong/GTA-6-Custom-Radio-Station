@@ -110,7 +110,9 @@ Every station can have its own logo on the radio wheel:
 
 Logos need VISE 0.4 or later. VISE keeps 16 pictures for all the mods it runs, and each station logo takes one, so with other picture-heavy mods some logos may not show; the station then shows the default logo and `radio.log` says so. Restart after changing a picture.
 
-If a logo doesn't show, search `radio.log` for `logo:` and for the station's name. It says which picture each station uses (or why it has none), and `station 2's logo is ready` once VISE has it.
+If a logo doesn't show, search `radio.log` for `logo:` and for the station's name. It says which picture each station uses (or why it has none), and `station 2's logo is ready` once VISE has it. A station keeps the default logo until then.
+
+Pictures reach the wheel through VISE's **picture override**. `radio.log` repeats what VISE says about it (`logo: VISE's pictures: ready, its picture override for the wheel: ready`). When it isn't on, every station shows the default logo and `radio.log` says so. VISE's own log, `vise.log` beside `vise_core.dll`, then says why on its `game ui: picture asset override` line; a newer VISE may fix it.
 
 ## DJ (preview)
 
@@ -418,7 +420,7 @@ To remove the mod by hand, delete only `plugins\gta6-custom-radio.asi`.
 | Your stations aren't on the wheel | Get out of the car and back in. Check `wheel:` and `custom-radio:` lines in `radio.log` and look for an old `gta6-fm.asi`. Is the file in `stations`, ending in `.ini`, with `enabled = 1`? Did you restart the game? |
 | Only some stations are on the wheel | 12 at most: `radio.log` names the ones left out. Lower `order` puts a station first. |
 | A station is silent | Search `radio.log` for its name: it shows how many songs it found and any line it didn't understand. Check its filters, and that its songs have the tags you filter on (Windows Explorer → Properties → Details). |
-| A station has the wrong logo, or none | Is the picture in `stations`, named like the file (or as `icon =` says)? `radio.log` says which picture each station shows, and its `logo:` lines say whether VISE took it. |
+| A station has the wrong logo, or none | Is the picture in `stations`, named like the file (or as `icon =` says)? A picture saved without an extension is found too. `radio.log` says which picture each station shows (`station '...' has no icon` means it found none), and its `logo:` lines say whether VISE took it. If your stations show the Thrillbilly logo (the game station they are copied from) instead of the CUSTOM one, logos aren't reaching the wheel at all: the `logo:` lines say why, and `vise.log` (beside `vise_core.dll`) has VISE's side on its `game ui: picture asset override` line. |
 | No sound | Check the station, the radio volume and the game's Media volume. For a speaker, also check its own volume. |
 | No local songs | Put a supported song in the active profile's `music` folder. Wait a few seconds and refresh **Sources → Local Files**. |
 | Two songs playing at once | With game audio, check both `.lsix` files match game version 1.0.2.1. With the mod's own player, check `silence_clone=1`. A brief note at the start is a [known limitation](#known-limitations). |
