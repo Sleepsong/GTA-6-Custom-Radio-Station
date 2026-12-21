@@ -7,13 +7,15 @@ static int check_menu_focus_lifecycle() {
     g_menu.open();
     REQUIRE(g_menu.switch_tab(-1)); // don't depend on the current tab order
     const auto tabs=g_menu.view().tabs;
-    const auto i=std::find(tabs.begin(),tabs.end(),"Wheel & appearance")-tabs.begin();
+    // A text setting: Jellyfin's server (stations are named in their own files, not in the menu).
+    const auto i=std::find(tabs.begin(),tabs.end(),"Music sources")-tabs.begin();
     REQUIRE(i<(int)tabs.size());
     auto a=fm::menu::tab_area((int)i);
     g_menu.click(a.x+.01f,a.y+.01f);
-    for(int j=0;j<16 && g_menu.view().rows[g_menu.view().selected-g_menu.view().first]!="Station name";++j)g_menu.scroll(1);
+    for(int j=0;j<64 && g_menu.view().rows[g_menu.view().selected-g_menu.view().first]!="Jellyfin server";++j)g_menu.scroll(1);
+    REQUIRE(g_menu.view().rows[g_menu.view().selected-g_menu.view().first]=="Jellyfin server");
     g_menu.choose();REQUIRE(g_menu.keyboard_text_entry());
-    g_menu.type_from_keyboard("Station draft");
+    g_menu.type_from_keyboard("Server draft");
     const auto before=g_menu.view();
     native_editor.tick(false);native_editor.tick(false);
     REQUIRE(g_menu.editing() && g_menu.view().value==before.value && saves==0);

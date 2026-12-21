@@ -139,8 +139,12 @@ static int check_desktop_input(){
     key(VK_DOWN);REQUIRE(g_menu.view().selected==0); // arrow navigation was replaced
     letter('S','s');REQUIRE(g_menu.view().selected==1);
     letter('W','w');REQUIRE(g_menu.view().selected==0);
-    key(VK_TAB);key(VK_TAB);key(VK_TAB);
-    REQUIRE(g_menu.view().title=="Wheel & appearance");
+    // Typing into a text setting: Jellyfin's server (stations are named in their own files, not in the menu).
+    key(VK_TAB);
+    REQUIRE(g_menu.view().title=="Music sources");
+    auto row=[](){auto v=g_menu.view();return v.rows[v.selected-v.first];};
+    for(int i=0;i<g_menu.view().total && row()!="Jellyfin server";++i)letter('S','s');
+    REQUIRE(row()=="Jellyfin server");
     key(VK_RETURN);REQUIRE(g_menu.keyboard_text_entry());
     letter('W','w');letter('A','a');letter('S','s');letter('D','d');
     REQUIRE(g_menu.view().value=="wasd" && g_menu.view().selected==0);

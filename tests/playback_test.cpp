@@ -150,7 +150,7 @@ bool remote_refresh(const std::vector<std::wstring>& files, const std::string& s
     CHECK(f.hear("A", 0.1));
     std::vector<fm::Track> list = {remote(server + "a","Remote A"), remote(server + "b","Remote B")};
     f.engine.set_tracks(2, list);
-    f.engine.prev_station(); f.engine.prev_station();
+    f.engine.prev_station();   // station 0 back to 2, the Jellyfin one
     CHECK(f.hear("Remote A"));
     f.engine.set_tracks(1, {remote(server + "x","Elsewhere")});   // another station's songs: no change here
     f.engine.next_track(); CHECK(f.hear("Remote B"));
@@ -162,7 +162,7 @@ bool remote_refresh(const std::vector<std::wstring>& files, const std::string& s
 bool server_trouble(const std::vector<std::wstring>& files) {
     Fixture f(files);
     f.engine.set_tracks(2, {remote("jellyfin-a","Remote A","Band"), remote("jellyfin-broken","Broken"), remote("jellyfin-b","Remote B")});
-    f.engine.prev_station(); f.engine.prev_station();
+    f.engine.prev_station();   // station 0 back to 2, the Jellyfin one
     CHECK(f.hear("Remote A", 0.1));
     CHECK(f.engine.now_playing().artist == "Band" && f.engine.now_playing().len_s == 12);
     f.engine.seek_by(5000); CHECK(f.hear("Remote A", 4.5));
