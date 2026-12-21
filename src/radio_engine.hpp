@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -36,9 +37,23 @@ struct NowPlaying {
     std::shared_ptr<const std::vector<uint8_t>> art;   // an encoded cover picture, if any (not used now)
 };
 
+// The DJ (dj_service.hpp): something to say between two songs.
+struct Talk {
+    std::wstring file;   // a sound file to play before the next song ("" = nothing)
+    std::string label;   // shown as now playing while it plays
+};
+struct DjHooks {
+    // A song starts on a station: the song and the one after it (null when not known yet).
+    std::function<void(int station, const Track& now, const Track* next)> song_started;
+    // A song ended by itself (not skipped, not repeated): what to say before the next one.
+    std::function<Talk(int station, const Track* next)> song_ended;
+};
+
 class RadioEngine {
 public:
     void start(LogFn log, std::vector<Station> stations, bool shuffle, int volume, int start_station);
+    // The DJ's hooks, called on the engine's own thread (they must not wait). Set before start().
+    void set_dj(DjHooks hooks) { dj_ = std::move(hooks); }
     void stop();
 
     // Commands (any thread).
@@ -156,6 +171,7 @@ private:
     double resume_pos_ = 0;
     int cur_station_ = -1;
     std::wstring cur_song_;
+    DjHooks dj_;
 };
 
 } // namespace fm

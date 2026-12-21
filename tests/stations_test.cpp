@@ -421,7 +421,20 @@ void menu_edit_tests()
     CHECK(v.at("st_name") == "Rock Radio" && v.at("st_genre") == "Rock; Metal; Punk" && v.at("st_icon") == "rock.png");
     CHECK(v.at("st_shuffle") == "0" && v.at("st_enabled") == "1" && v.at("st_local") == "1");
     CHECK(v.at("st_not_artist") == "Nickelback" && v.at("st_match") == "contains" && v.at("st_order") == "0");
-    CHECK(v.at("st_title").empty() && v.size() == 19);
+    CHECK(v.at("st_title").empty() && v.size() == 21);
+    CHECK(v.at("st_dj").empty() && v.at("st_dj_every") == "3");
+    // The DJ keys.
+    {
+        auto d = fm::parse_station("Talk.ini", "dj = Bandit.ini\ndj_every = 5\n");
+        CHECK(d.dj == "Bandit" && d.dj_every == 5 && d.problems.empty());
+        d = fm::parse_station("Talk.ini", "dj = ..\\secret\ndj_every = 0\ndj_every = lots\n");
+        CHECK(d.dj.empty() && d.dj_every == 3 && d.problems.size() == 3);
+        CHECK(fm::station_menu_values("Talk.ini", "DJ = \"Rex\"\ndj_every=2").at("st_dj") == "Rex");
+        CHECK(fm::station_menu_edit("name = x\r\n", "st_dj", "Bandit") == "name = x\r\ndj = Bandit\r\n");
+        CHECK(fm::station_menu_edit("dj = Rex\ndj_every = 2\n", "st_dj_every", "4") == "dj = Rex\ndj_every = 4\n");
+        const auto n = fm::parse_station("New Station.ini", fm::new_station_text("New Station", 10));
+        CHECK(n.problems.empty() && n.dj.empty() && n.dj_every == 3);
+    }
     // The key's first line takes the value, its other lines go; comments and other keys stay.
     std::string e = fm::station_menu_edit(text, "st_genre", " Jazz ;; Blues ;");
     CHECK(e == "\xEF\xBB\xBF; my station\r\nName = Rock Radio\r\ngenre = Jazz; Blues\r\n; a note about genres\r\n"

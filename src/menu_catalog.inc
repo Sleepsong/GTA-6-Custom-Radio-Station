@@ -116,4 +116,6 @@
 {"st_not_album","Leave out albums","Station","","text","",0,0,true,Tier::regular,"Take off songs from one of these albums.","Separate several with ;."},
 {"st_not_genre","Leave out genres","Station","","text","",0,0,true,Tier::regular,"Take off songs of one of these genres.","Separate several with ;."},
 {"st_match","Matching","Station","contains","choice","contains|exact",0,0,true,Tier::regular,"Whether a value may be part of a field, or must be all of it.","Part of it: \"rock\" matches \"Indie Rock\". Whole field: only \"Rock\". * and ? are wildcards for the whole field either way."},
-{"st_order","Place on the wheel","Station","0","int","",-99999,99999,true,Tier::regular,"Lower numbers come first on the wheel.","Stations with the same number go by file name."}
+{"st_order","Place on the wheel","Station","0","int","",-99999,99999,true,Tier::regular,"Lower numbers come first on the wheel.","Stations with the same number go by file name."},
+{"st_dj","DJ","Station","","text","",0,0,true,Tier::regular,"A DJ that talks between songs (preview): a file in the dj folder.","Bandit is dj\\Bandit.ini. Empty: no DJ. Its voice and what writes its words are set in dj.ini."},
+{"st_dj_every","DJ talks every","Station","3","int","",1,50,true,Tier::regular,"How many songs between the DJ's words.","It talks after the first song too."}

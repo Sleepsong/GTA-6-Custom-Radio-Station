@@ -40,6 +40,7 @@
 #include "game_audio.hpp"
 #include "ds_pad.hpp"
 #include "jellyfin.hpp"
+#include "dj_service.hpp"
 #include "level.hpp"
 #include "lyrics.hpp"
 #include "cover_art.hpp"
@@ -2939,6 +2940,55 @@ static RadioHost radio_host_layout(const std::wstring& bin){
        !dir(host+L"\\gta6-custom-radio"))return RadioHost::incomplete;
     return RadioHost::integrated;
 }
+
+// The DJ (preview): the stations whose file says  dj = <a file in the dj folder>  get a voice between songs.
+// Its services are set in dj.ini; the DJs are dj\*.ini (Bandit.ini is written when there is none).
+void start_dj(const std::wstring& dir)
+{
+    write_text_if_missing(dir + L"\\dj.ini", fm::dj::kDefaultIni);
+    const std::wstring dj_dir = dir + L"\\dj";
+    CreateDirectoryW(dj_dir.c_str(), nullptr);
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dj_dir + L"\\*.ini").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) FindClose(h);
+        else write_text_if_missing(dj_dir + L"\\" + widen(fm::dj::kStarterName) + L".ini", fm::dj::kStarterIni);
+    }
+    fm::dj::Config cfg;
+    if (std::string text; read_text(dir + L"\\dj.ini", text)) cfg = fm::dj::parse_config(text);
+    for (const auto& p : cfg.problems) logf("dj: dj.ini: %s", p.c_str());
+    std::vector<fm::DjStation> djs(g_stations.size());
+    int with_dj = 0;
+    for (size_t i = 0; i < g_stations.size(); ++i) {
+        const auto& st = g_stations[i];
+        if (st.dj.empty()) continue;
+        std::string text;
+        if (!read_text(dj_dir + L"\\" + widen(st.dj) + L".ini", text)) {
+            logf("dj: station '%s' wants the DJ '%s', but there is no dj\\%s.ini", st.shown_name().c_str(), st.dj.c_str(),
+                 st.dj.c_str());
+            continue;
+        }
+        fm::DjStation& d = djs[i];
+        d.persona = fm::dj::parse_persona(st.dj + ".ini", text);
+        for (const auto& p : d.persona.problems) logf("dj: dj\\%s.ini: %s", st.dj.c_str(), p.c_str());
+        d.on = true;
+        d.every = st.dj_every;
+        d.name = st.shown_name();
+        ++with_dj;
+        logf("dj: station '%s': %s talks after the first song, then every %d", d.name.c_str(), d.persona.name.c_str(), d.every);
+    }
+    if (!with_dj) return;
+    if (!cfg.enabled) {
+        logf("dj: turned off in dj.ini (enabled = 0)");
+        return;
+    }
+    const std::string words = cfg.writer == "claude" ? "Claude (" + cfg.claude_model + ")" : std::string("its lines");
+    const std::string voice = cfg.voice == "elevenlabs" ? std::string("ElevenLabs (") + cfg.elevenlabs_model + ")"
+                                                        : "the Kokoro server at " + cfg.kokoro_url;
+    logf("dj: words from %s, voice from %s", words.c_str(), voice.c_str());
+    fm::dj_start(&logf, cfg, dir + L"\\cache\\dj", std::move(djs));
+    g_engine.set_dj(fm::dj_hooks());
+}
 } // namespace
 
 
@@ -2949,6 +2999,7 @@ static_assert(offsetof(vise_host_api_v1, is_menu_open) == 88);
 static_assert(offsetof(vise_host_api_v1, register_script) == 128);
 static_assert(offsetof(vise_host_api_v1, register_hud) == 152);
 #endif
+
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 {
     const vise::Host api(host);
@@ -3147,6 +3198,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         logf("custom-radio: remember position: starts on the song you were on, at %u:%02u", (unsigned)g_resume_pos / 60,
              (unsigned)g_resume_pos % 60);
     }
+    start_dj(dir);
     g_engine.start(&logf, std::move(stations), g_cfg.shuffle, g_cfg.volume, start);
     g_engine.set_radio_clock(g_cfg.radio_clock);
     g_engine.set_repeat_count(g_cfg.repeat_count);
@@ -3239,6 +3291,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     remember_position(true);
     fm::station_logos_stop();
     fm::jellyfin_stop();
+    fm::dj_stop();
     fm::custom_logo_stop();
     fm::radio_objects_uninstall();
     fm::world_mix_uninstall();

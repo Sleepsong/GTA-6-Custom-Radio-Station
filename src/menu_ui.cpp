@@ -255,7 +255,7 @@ static std::string shown(const Field &f, const std::string &s) {
         if (f.key == "st_icon") return "Named like the file";
         if (f.key == "st_playlist") return "Whole library";
         if (f.key == "st_libraries") return "All";
-        if (f.key.starts_with("st_not_")) return "None";
+        if (f.key.starts_with("st_not_") || f.key == "st_dj") return "None";
         return "Any";
     }
     if (s.empty())

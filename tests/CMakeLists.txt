@@ -34,6 +34,18 @@ target_compile_options(gta6cr_jellyfin_tests PRIVATE /utf-8)
 target_compile_definitions(gta6cr_jellyfin_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(gta6cr_jellyfin_tests PRIVATE winhttp bcrypt ws2_32)
 
+# The DJ: its settings, lines, requests and clips; then the DJ at work against a server in the test (127.0.0.1 only).
+add_executable(gta6cr_dj_tests dj_test.cpp dr_mp3_impl.cpp ../src/dj.cpp)
+target_compile_features(gta6cr_dj_tests PRIVATE cxx_std_20)
+target_compile_options(gta6cr_dj_tests PRIVATE /utf-8)
+target_compile_definitions(gta6cr_dj_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+add_executable(gta6cr_dj_service_tests dj_service_test.cpp dr_mp3_impl.cpp ../src/dj.cpp ../src/dj_service.cpp
+               ../src/server_music.cpp ../src/jellyfin.cpp)
+target_compile_features(gta6cr_dj_service_tests PRIVATE cxx_std_20)
+target_compile_options(gta6cr_dj_service_tests PRIVATE /utf-8)
+target_compile_definitions(gta6cr_dj_service_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(gta6cr_dj_service_tests PRIVATE winhttp bcrypt ws2_32)
+
 # Optional offline host fixture. Ordinary decoder/menu builds need no VISE checkout.
 set(GTA6CR_VISE_SOURCE "" CACHE PATH "VISE source checkout for the pause contract test")
 if(GTA6CR_VISE_SOURCE)

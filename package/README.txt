@@ -70,6 +70,10 @@ title, artist, album, genre
 exclude_title, exclude_artist, exclude_album, exclude_genre
                   songs that match are taken off again
 match             contains (default) or exact: a value has to be the whole field
+dj                a DJ that talks between songs (preview): a file in the dj
+                  folder, e.g. dj = Bandit. See DJ (PREVIEW).
+dj_every          the DJ talks after the first song, then after every this
+                  many songs (default 3, 1 to 50)
 
 How songs are chosen:
 
@@ -131,8 +135,8 @@ wheel order, the ones that are off too.
 - Select a station to change it. Each row is one key of its file: On the wheel
   (enabled), Name, Logo (icon), Shuffle, Music folder (local), Folders,
   Jellyfin, Jellyfin playlists, Jellyfin libraries (library_source), Title,
-  Artist, Album, Genre, the four Leave out rows (exclude_...), Matching (match)
-  and Place on the wheel (order).
+  Artist, Album, Genre, the four Leave out rows (exclude_...), Matching (match),
+  Place on the wheel (order), DJ (dj) and DJ talks every (dj_every).
 - Logo says which picture the station shows, or that it has none and shows the
   default logo.
 - Separate several values with ;, as in the file. An empty row doesn't filter:
@@ -170,6 +174,65 @@ Restart after changing a picture.
 If a logo doesn't show, search radio.log for "logo:" and for the station's
 name. It says which picture each station uses (or why it has none), and
 "station 2's logo is ready" once VISE has it.
+
+DJ (PREVIEW)
+------------
+
+A DJ can talk between the songs of any station: it reacts to the song that
+just played and introduces the next one, in character. This is a preview: it
+works, but it hasn't had much testing in the game yet.
+
+Give a station a DJ: add dj = Bandit to its file, or use Stations > (the
+station) > DJ. The DJ talks after the first song, then after every 3 songs
+(dj_every). It only talks when a song ends by itself. Skipping a song skips the
+DJ, and pressing Next while it talks goes straight to the next song.
+
+Bandit comes with the mod: an original wisecracking raccoon who runs a pirate
+station out of a van full of stolen gear. His file, dj\Bandit.ini, holds his
+name, how he talks, his lines and his voice. Copy it to make your own DJ:
+dj\Rex.ini is dj = Rex.
+
+What it says (writer in dj.ini):
+
+- lines (default): one of its lines with the songs filled in. Free, offline.
+  A line can use {title}, {artist}, {album} and {genre} (the song that played),
+  {next_title}, {next_artist}, {next_album}, {next_genre}, {station} and {dj}.
+- claude: Claude writes each one fresh. Put an Anthropic API key in
+  claude_api_key, or set the ANTHROPIC_API_KEY environment variable. It uses
+  Claude Opus 5.5 (claude_model) and costs about half a US cent a line. When
+  Claude's safety checks decline a line, another Claude model writes it
+  instead; when Claude can't be reached, the DJ says one of its lines.
+
+Its voice (voice in dj.ini; Windows' built-in voices aren't used):
+
+- kokoro (default): a Kokoro text-to-speech server on your PC, free, nothing
+  leaves your PC. With Docker:
+    docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
+  or ghcr.io/remsky/kokoro-fastapi-gpu:latest with --gpus all on an NVIDIA
+  card. See github.com/remsky/Kokoro-FastAPI to run it without Docker. Bandit
+  mixes two of its voices, am_puck(2)+am_fenrir(1), raised with pitch = 1.12.
+- elevenlabs: ElevenLabs, online. Put your API key in elevenlabs_api_key and a
+  voice id from your account in the DJ's elevenlabs_voice. For Bandit, make one
+  with ElevenLabs' Voice Design; dj\Bandit.ini has a description to start from.
+
+Use voices you're allowed to use: the services' own voices, ones you design,
+or your own. The mod doesn't come with, or make, a copy of any real person's
+voice.
+
+With claude, each line sends the station's name and the two songs' titles,
+artists, albums and genres to Anthropic. With elevenlabs, each line's text goes
+to ElevenLabs and uses your credits. With lines and kokoro, nothing leaves your
+PC.
+
+dj.ini: enabled (1; 0 = no DJ anywhere), writer, claude_api_key, claude_model,
+voice, kokoro_url (http://127.0.0.1:8880), elevenlabs_api_key,
+elevenlabs_model (eleven_multilingual_v2), volume (dB next to the music, -20
+to 20). A DJ's file: name, style (who it is, for Claude), line (one per thing
+it says), kokoro_voice, elevenlabs_voice, pitch (0.5 to 2), speed (0.5 to 2).
+
+If it doesn't talk, search radio.log for "dj:": it logs what the DJ says and
+why it stayed quiet (the Kokoro server isn't running, a key was turned down, a
+voice wasn't found). Changes take effect after you restart the game.
 
 LISTENING IN THE GAME
 ---------------------
@@ -538,8 +601,8 @@ Frontier:
 Larp usually keeps its executable in bin. If vodka.exe is in the main folder, look
 for plugins right there.
 
-Back up music, removed-music, stations, radio.ini, jellyfin.ini, logo.png and
-any custom theme files before moving installations.
+Back up music, removed-music, stations, dj, radio.ini, jellyfin.ini, dj.ini,
+logo.png and any custom theme files before moving installations.
 
 Free up space or reset saved playback
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -548,6 +611,7 @@ Close the game first.
 
 - cache\jellyfin holds Jellyfin songs that already played. The mod downloads
   them again when needed.
+- cache\dj holds the DJ's last few clips. The mod makes new ones as it goes.
 - cache\tags.txt remembers the tags of your local songs. Deleting it makes the
   mod read them again.
 - Folders left by the original mod (cache\plex, cache\subsonic and tools) aren't

@@ -326,11 +326,11 @@ int main(int argc, char **argv) {
         ++station_keys;
         T(f.group == "Station" && f.tier == Tier::regular && f.restart);
     } else T(f.group != "Station");
-    T(station_keys == 19 && valid(*field("st_genre"), "Rock ;Jazz") && valid(*field("st_icon"), "C:\\Logos\\rock.png"));
+    T(station_keys == 21 && valid(*field("st_genre"), "Rock ;Jazz") && valid(*field("st_icon"), "C:\\Logos\\rock.png"));
     T(field("radio_clock")->label=="Radio Clock" && field("radio_clock")->def=="1");
     T(field("pause_when_unfocused")->label=="Pause when unfocused" && field("pause_when_unfocused")->def=="0");
     T(values(cfg).at("radio_clock")=="1" && values(cfg).at("pause_when_unfocused")=="0");
-    T(keys.size() == 118 && !keys.count("pad_scrub_hold"));
+    T(keys.size() == 120 && !keys.count("pad_scrub_hold"));
     T(keys.count("key_add_youtube") == 0 && keys.count("pad_add_youtube") == 0);
     // Only the music folder and Jellyfin are left: no setting of the removed sources, and every station
     // names itself in its own file.

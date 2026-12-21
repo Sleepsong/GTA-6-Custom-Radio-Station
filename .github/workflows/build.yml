@@ -86,6 +86,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_jellyfin_tests.exe "$env:RUNNER_TEMP/jellyfin-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          build/tests/Release/gta6cr_dj_tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          build/tests/Release/gta6cr_dj_service_tests.exe "$env:RUNNER_TEMP/dj-$([guid]::NewGuid())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_menu_tests.exe package/plugins/gta6-custom-radio/radio.ini
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build/tests/Release/gta6cr_switch_raster.exe

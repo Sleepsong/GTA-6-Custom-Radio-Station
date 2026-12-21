@@ -640,6 +640,7 @@ void RadioEngine::worker()
     int order_station = -1;
     Playlist tracks;   // the exact playlist indexed by order, even during concurrent refreshes
     std::wstring current_song;   // the open decoder's identity, even after its file is removed
+    bool talking = false;        // the open decoder is the DJ's clip between two songs, not a song
     auto reshuffle = [&] {
         order.resize(tracks ? tracks->size() : 0);
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -699,6 +700,16 @@ void RadioEngine::worker()
         if (!src || !src->rate || src_station < 0 || src_station >= (int)station_count() || src_station != order_station)
             return;
         SourceMemo& m = memo_at(src_station);
+        if (talking) {   // the DJ was on, between two songs: coming back, the next song starts
+            m.valid = !song_key(src_station, order_pos).empty();
+            m.playlist = tracks;
+            m.order = order;
+            m.cur_pos = order_pos;
+            m.played_s = away_s;
+            m.at = radio_s;
+            m.song = song_key(src_station, order_pos);
+            return;
+        }
         m.valid = song_key(src_station, cur_pos) == current_song && !current_song.empty();
         m.playlist = tracks;
         m.order = order;
@@ -788,6 +799,7 @@ void RadioEngine::worker()
             if (user_change && repeat_.exchange(false)) log_("custom-radio: repeat: off (another song or source)");
             if (back_s >= 0) { away_s = 0; clock_skip_s = back_s; clock_walk = 0; }
             src.reset();
+            talking = false;
             if (user_change) out.flush();
             const Station& s = stations_[st];
             {
@@ -908,6 +920,10 @@ void RadioEngine::worker()
                 lev_poll = GetTickCount64();
                 if (lev_known) log_("level: %s: %s, gain %+.1f dB", src->title.c_str(), why.c_str(), db);
                 else log_("level: %s: %s", src->title.c_str(), why.c_str());
+            }
+            if (dj_.song_started && tracks && cur_pos < order.size() && order[cur_pos] < tracks->size()) {
+                const Track* next = order_pos < order.size() && order[order_pos] < tracks->size() ? &(*tracks)[order[order_pos]] : nullptr;
+                dj_.song_started(st, (*tracks)[order[cur_pos]], next);
             }
             log_("custom-radio: [%s] %s", narrow(s.name).c_str(), src->title.c_str());
             src->title_changed = false;
@@ -1055,10 +1071,12 @@ void RadioEngine::worker()
                 bad_songs = 0;
             }
             // The song finished: open the next one.
-            if (repeat_ && played > 0) {
+            bool again = false;
+            if (repeat_ && played > 0 && !talking) {
                 const int count = repeat_count_.load();
                 if (count == 0 || repeat_left_.load() > 0) {
                     order_pos = cur_pos;   // repeat: the same song again
+                    again = true;
                     if (count > 0) --repeat_left_;
                     log_("custom-radio: repeat: the same song again%s",
                          count > 0 ? (" (" + std::to_string(repeat_left_.load()) + " more)").c_str() : "");
@@ -1067,7 +1085,42 @@ void RadioEngine::worker()
                     log_("custom-radio: repeat: played it %d more time(s); on to the next song", count);
                 }
             }
+            const bool was_talk = talking;
+            const int ended = src_station;
+            const bool heard = played > 0;
+            talking = false;
             src.reset();
+            // The DJ: something to say before the next song (not right after it talked, not before the same song
+            // again, not while the radio clock passes over songs that "played" while you were away).
+            if (!was_talk && !again && heard && clock_skip_s <= 0 && dj_.song_ended && !quit_) {
+                const Track* next = tracks && order_pos < order.size() && order[order_pos] < tracks->size() ? &(*tracks)[order[order_pos]] : nullptr;
+                const Talk talk = dj_.song_ended(ended, next);
+                if (!talk.file.empty()) {
+                    auto clip = open_file(talk.file);
+                    if (clip && (out.matches(2, clip->rate) || out.open(2, clip->rate) || game_feed_.load())) {
+                        src = std::move(clip);
+                        talking = true;
+                        src->title = src->song = talk.label;
+                        src->artist.clear();
+                        src->level_key.clear();
+                        played = 0;
+                        cur_rate_ = src->rate;
+                        np_len_ = src->length();
+                        np_rate_ = src->rate;
+                        np_pos_ = 0;
+                        lev.on = false;
+                        lev_known = true;
+                        {   // no song to come back to in the middle of the DJ's talk (remember song position)
+                            std::lock_guard<std::mutex> lk(resume_mu_);
+                            cur_song_.clear();
+                        }
+                        log_("custom-radio: [%s] %s", narrow(stations_[ended].name).c_str(), talk.label.c_str());
+                        publish_title(talk.label, talk.label, "", talk.file);
+                    } else {
+                        log_("custom-radio: [%s] the DJ's clip couldn't be played", narrow(stations_[ended].name).c_str());
+                    }
+                }
+            }
         }
     }
     src.reset();

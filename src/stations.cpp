@@ -181,7 +181,18 @@ StationConfig parse_station(const std::string& file_name, const std::string& tex
         else if (key == "exclude_artist" || key == "exclude_artists" || key == "not_artist") add_values(s.not_artist, value);
         else if (key == "exclude_album" || key == "exclude_albums" || key == "not_album") add_values(s.not_album, value);
         else if (key == "exclude_genre" || key == "exclude_genres" || key == "not_genre") add_values(s.not_genre, value);
-        else if (key == "match") {
+        else if (key == "dj") {
+            std::string v = unquote(value);
+            if (v.size() > 4 && lower_ascii(v.substr(v.size() - 4)) == ".ini") v.resize(v.size() - 4);   // dj = Bandit.ini
+            if (v.find_first_of("\\/:") != std::string::npos) s.problems.push_back("dj should be the name of a file in the dj folder, not '" + value + "'");
+            else s.dj = v;
+        } else if (key == "dj_every") {
+            const std::string v = unquote(value);
+            char* e = nullptr;
+            const long n = strtol(v.c_str(), &e, 10);
+            if (!v.empty() && e && *e == 0 && n >= 1 && n <= 50) s.dj_every = (int)n;
+            else if (!v.empty()) s.problems.push_back("dj_every should be a whole number from 1 to 50, not '" + value + "'");
+        } else if (key == "match") {
             const std::string v = lower_ascii(unquote(value));
             if (v == "exact" || v == "whole") s.exact = true;
             else if (v == "contains" || v == "part" || v.empty()) s.exact = false;
@@ -249,6 +260,8 @@ constexpr MenuKey kMenuKeys[] = {
     {"st_not_album", "exclude_album", "exclude_album exclude_albums not_album", true},
     {"st_not_genre", "exclude_genre", "exclude_genre exclude_genres not_genre", true},
     {"st_match", "match", "match", false},
+    {"st_dj", "dj", "dj", false},
+    {"st_dj_every", "dj_every", "dj_every", false},
 };
 
 const MenuKey* menu_key_of(const std::string& key)
@@ -299,6 +312,8 @@ std::map<std::string, std::string> station_menu_values(const std::string& file_n
         {"st_not_album", joined(s.not_album)},
         {"st_not_genre", joined(s.not_genre)},
         {"st_match", s.exact ? "exact" : "contains"},
+        {"st_dj", s.dj},
+        {"st_dj_every", std::to_string(s.dj_every)},
     };
 }
 
@@ -376,7 +391,9 @@ std::string new_station_text(const std::string& name, int order)
            "exclude_artist =\r\n"
            "exclude_album =\r\n"
            "exclude_genre =\r\n"
-           "match = contains\r\n";
+           "match = contains\r\n"
+           "dj =\r\n"
+           "dj_every = 3\r\n";
 }
 
 bool value_matches(const std::string& value, const std::string& field, bool exact)
@@ -554,7 +571,13 @@ const char kCustomStation[] =
     "exclude_artist =\r\n"
     "exclude_album =\r\n"
     "exclude_genre =\r\n"
-    "match = contains\r\n";
+    "match = contains\r\n"
+    "\r\n"
+    "; The DJ (preview): a voice that talks between songs. dj = the name of a file in the dj folder (dj = Bandit\r\n"
+    "; for dj\\Bandit.ini; empty: no DJ). dj_every: it talks after the first song, then after every this many\r\n"
+    "; songs. Its voice and what writes its words are set in dj.ini.\r\n"
+    "dj =\r\n"
+    "dj_every = 3\r\n";
 
 const char kRockStation[] =
     "; An example station: songs whose genre has rock, metal or punk in it. Off (enabled = 0): set enabled = 1\r\n"

@@ -128,10 +128,12 @@ unsigned long http_get(const Get& get, std::string* body, const std::wstring& fi
             call.wait(WinHttpReceiveResponse(req, nullptr))) {
             DWORD sz = sizeof status;
             WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &sz, nullptr);
-            if (status == 200) {
+            // A request that was turned down: its answer says why (only when asked for, and only into *body).
+            const bool turned_down = status != 200 && status != 0 && get.error_body && body && file.empty();
+            if (status == 200 || turned_down) {
                 FILE* f = nullptr;
                 if (!file.empty() && !(f = _wfopen(file.c_str(), L"wb"))) status = 0;
-                bool ok = status == 200;
+                bool ok = status == 200 || turned_down;
                 unsigned long long received = 0;
                 while (ok) {
                     if (!call.wait(WinHttpReadData(req, buf.data(), (DWORD)buf.size(), nullptr))) { ok = false; break; }
@@ -152,7 +154,7 @@ unsigned long http_get(const Get& get, std::string* body, const std::wstring& fi
                     if (fclose(f) != 0) ok = false;
                     if (!ok) DeleteFileW(file.c_str());
                 }
-                if (!ok) status = 0;
+                if (!ok && !turned_down) status = 0;
             }
         }
     }

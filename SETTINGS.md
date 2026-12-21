@@ -195,6 +195,8 @@ If the game is set to open the radio wheel with a single **press** of D-pad Left
 | Leave out titles, artists, albums, genres | `exclude_title`, `exclude_artist`, `exclude_album`, `exclude_genre` | empty | Take off songs that match one of these. |
 | Matching | `match` | `contains` | **Part of it** (`contains`) or **Whole field** (`exact`). |
 | Place on the wheel | `order` | `0` | Lower numbers come first; the same number goes by file name. |
+| DJ | `dj` | empty | A DJ that talks between songs (preview): a file in the `dj` folder, such as `Bandit`. Empty: no DJ. See [DJ (preview)](README.md#dj-preview). |
+| DJ talks every | `dj_every` | `3` | How many songs between the DJ's words (1 to 50). It talks after the first song too. |
 
 **Local Files** under **Sources → Library** lists the supported audio in the music folder and its subfolders. Use **Open Music Folder** to manage it in Explorer, or **Refresh list** after external edits. If the selected file is replaced before you confirm, nothing is moved. Deleted songs keep their original folder inside a separate recovery entry: to restore `removed-music\{entry}\Album\intro.wav`, move the file back to `music\Album\intro.wav`. If that name is already in use, keep both files rather than overwriting one.
 

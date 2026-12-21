@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 
 namespace {
 DWORD rate_hz, frame_size;
@@ -47,11 +48,11 @@ using namespace std::chrono_literals;
 
 namespace {
 void silent(const char*, ...) {}
-void write_silence(const fs::path& path) {
+void write_silence(const fs::path& path, uint32_t seconds = 12) {
     std::ofstream f(path, std::ios::binary);
     auto u16 = [&](uint16_t n) { f.write(reinterpret_cast<const char*>(&n), 2); };
     auto u32 = [&](uint32_t n) { f.write(reinterpret_cast<const char*>(&n), 4); };
-    constexpr uint32_t rate = 22050, bytes = rate * 2 * 12;
+    const uint32_t rate = 22050, bytes = rate * 2 * seconds;
     f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8); u32(16);
     u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
     f.write("data", 4); u32(bytes); f << std::string(bytes, '\0');
@@ -82,7 +83,8 @@ fm::Track remote(const std::string& id, const std::string& title, const std::str
 // Station 2: a station of Jellyfin songs, set by each test.
 struct Fixture {
     fm::RadioEngine engine;
-    explicit Fixture(const std::vector<std::wstring>& files) {
+    explicit Fixture(const std::vector<std::wstring>& files, fm::DjHooks dj = {}) {
+        engine.set_dj(std::move(dj));
         engine.start(silent, {{L"Local"}, {L"Nothing here"}, {L"Jellyfin"}}, false, 0, 0);
         engine.set_tracks(0, locals(files));
         engine.set_tracks(1, {});
@@ -215,6 +217,98 @@ bool detour(const std::vector<std::wstring>& files, bool pause, bool cross_end) 
     }
     return true;
 }
+// The DJ: what the engine told it, and what it said.
+struct DjLog {
+    std::mutex mu;
+    std::vector<std::string> started;    // "A>B": a song started, and the one after it
+    std::vector<std::string> ended;      // the next song, each time a song ended by itself
+    std::wstring clip;                   // "" = nothing to say
+    fm::DjHooks hooks() {
+        fm::DjHooks h;
+        h.song_started = [this](int station, const fm::Track& now, const fm::Track* next) {
+            std::lock_guard<std::mutex> lk(mu);
+            started.push_back(std::to_string(station) + ":" + now.title + ">" + (next ? next->title : "?"));
+        };
+        h.song_ended = [this](int, const fm::Track* next) {
+            std::lock_guard<std::mutex> lk(mu);
+            ended.push_back(next ? next->title : "?");
+            return fm::Talk{clip, "Bandit on the mic"};
+        };
+        return h;
+    }
+    size_t ends() { std::lock_guard<std::mutex> lk(mu); return ended.size(); }
+    bool was_started(const std::string& s) {
+        std::lock_guard<std::mutex> lk(mu);
+        for (const auto& x : started) if (x == s) return true;
+        return false;
+    }
+};
+// A song that ends by itself is followed by the DJ's clip, then the next song; a skipped one isn't.
+bool dj_talks(const std::vector<std::wstring>& files, const std::wstring& clip) {
+    DjLog dj;
+    dj.clip = clip;
+    Fixture f(files, dj.hooks());
+    CHECK(f.hear("A", 0.1));
+    CHECK(dj.was_started("0:A>B") && dj.ends() == 0);
+    f.engine.seek_by(11500);
+    CHECK(f.hear("Bandit on the mic"));
+    CHECK(dj.ends() == 1 && dj.ended[0] == "B");
+    CHECK(f.engine.now_playing().len_s > 0.9 && f.engine.now_playing().len_s < 2.5);
+    int station = -1; std::wstring song; double pos = 0;
+    CHECK(!f.engine.now_song(station, song, pos));   // nothing to remember in the middle of the DJ's talk
+    CHECK(f.hear("B"));                               // after the clip, the next song from its start
+    CHECK(f.engine.now_playing().pos_s < 1.0);
+    CHECK(dj.ends() == 1 && dj.was_started("0:B>C"));   // the clip's own end doesn't call the DJ
+    f.engine.next_track(); CHECK(f.hear("C"));
+    CHECK(dj.ends() == 1);                            // skipped: no DJ
+    return true;
+}
+// Skipping the DJ goes straight to the next song; nothing to say goes straight on too.
+bool dj_skipped(const std::vector<std::wstring>& files, const std::wstring& clip) {
+    DjLog dj;
+    dj.clip = clip;
+    Fixture f(files, dj.hooks());
+    CHECK(f.hear("A", 0.1));
+    f.engine.seek_by(11500); CHECK(f.hear("Bandit on the mic"));
+    f.engine.next_track(); CHECK(f.hear("B"));
+    CHECK(f.engine.now_playing().pos_s < 0.5);
+    {
+        std::lock_guard<std::mutex> lk(dj.mu);
+        dj.clip.clear();                              // the DJ has nothing ready
+    }
+    f.engine.seek_by(11500); CHECK(f.hear("C"));
+    CHECK(dj.ends() == 2);
+    return true;
+}
+// Repeat: no DJ before the same song again; after the repeat is used up, the DJ talks.
+bool dj_repeat(const std::vector<std::wstring>& files, const std::wstring& clip) {
+    DjLog dj;
+    dj.clip = clip;
+    Fixture f(files, dj.hooks());
+    CHECK(f.hear("A", 0.1));
+    f.engine.set_repeat_count(1);
+    f.engine.set_repeat(true);
+    f.engine.seek_by(11500);
+    CHECK(f.until([](const fm::NowPlaying& n) { return n.title == "A" && n.pos_s < 1.0 && n.len_s > 0; }));
+    CHECK(dj.ends() == 0);
+    f.engine.seek_by(11500); CHECK(f.hear("Bandit on the mic"));
+    CHECK(dj.ends() == 1);
+    return true;
+}
+// Leaving the station while the DJ talks: coming back, the next song plays (not the clip, not the last song).
+bool dj_detour(const std::vector<std::wstring>& files, const std::wstring& clip) {
+    DjLog dj;
+    dj.clip = clip;
+    Fixture f(files, dj.hooks());
+    CHECK(f.hear("A", 0.1));
+    f.engine.seek_by(11500); CHECK(f.hear("Bandit on the mic"));
+    f.engine.next_station();
+    CHECK(f.until([](const fm::NowPlaying& n) { return n.len_s == 0; }));
+    f.pump(400ms);
+    f.engine.prev_station(); CHECK(f.hear("B"));
+    CHECK(dj.ends() == 1);
+    return true;
+}
 }
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2 || !fs::create_directories(argv[1])) {
@@ -226,6 +320,7 @@ int wmain(int argc, wchar_t** argv) {
         write_silence(root / name); files.push_back((root / name).wstring());
     }
     auto added = (root / L"0.wav").wstring(); write_silence(added);
+    auto clip = (root / L"dj-clip.wav").wstring(); write_silence(clip, 1);
     const auto download = [&](const std::string& id, const std::wstring& to) -> std::string {
         std::error_code ec;
         return id.ends_with("broken") || !fs::copy_file(files[0], to, ec) ? "" : ".wav";
@@ -247,6 +342,10 @@ int wmain(int argc, wchar_t** argv) {
     run("Jellyfin songs that can't be had", server_trouble(files));
     run("clock Off, empty-station detour holds position and order", clock_off(files, true));
     run("clock Off, Jellyfin detour holds position and order", clock_off(files, false));
+    run("DJ talks between songs that end by themselves", dj_talks(files, clip));
+    run("DJ skipped, and nothing to say", dj_skipped(files, clip));
+    run("DJ waits for a repeat to be used up", dj_repeat(files, clip));
+    run("leaving the station while the DJ talks", dj_detour(files, clip));
     fm::fixture_jellyfin.stop();
     return failures ? 1 : 0;
 }

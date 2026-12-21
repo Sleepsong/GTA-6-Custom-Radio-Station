@@ -41,6 +41,8 @@ struct StationConfig {
     std::vector<std::string> title, artist, album, genre;                 // songs that match
     std::vector<std::string> not_title, not_artist, not_album, not_genre; // songs taken off again
     bool exact = false;             // match = exact: the whole field, not a part of it
+    std::string dj;                 // a DJ that talks between songs: its file in the dj folder ("Bandit"); "" = none
+    int dj_every = 3;               // the DJ talks after the first song, then after every this many songs (1..50)
     std::vector<std::string> problems;   // lines it didn't understand, for the log
 
     // The name shown on the wheel.

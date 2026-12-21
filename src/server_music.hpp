@@ -35,6 +35,7 @@ struct Get {
     bool lan_any_certificate = false;           // https to a home network address: don't check the certificate
     int receive_ms = 60000;                     // longest wait for the server to send something
     const std::atomic<bool>* quit = nullptr;    // gives up when set
+    bool error_body = false;                    // into *body: also the answer to a request that was turned down
 };
 // GET (or get.verb): the answer into *body, or (file set) into that file. Returns the HTTP status (0 = no
 // answer, or it broke off). Never logs: addresses can hold credentials.
