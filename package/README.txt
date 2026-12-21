@@ -643,8 +643,9 @@ A station has the wrong logo, or none
   Is the picture in stations, named like the file (or as icon = says)? A picture
   saved without an extension is found too. radio.log says which picture each
   station shows ("has no icon" means it found none), and its "logo:" lines say
-  whether VISE took it. When no station has a picture, every station keeps the
-  logo of the game station it is copied from (Thrillbilly).
+  whether VISE took it. Stations that show the Thrillbilly logo (the game station
+  they are copied from) instead of the CUSTOM one mean logos aren't reaching the
+  wheel at all: the "logo:" lines say why.
 
 No sound
   Check the station, the radio volume and the game's Media volume. For a
