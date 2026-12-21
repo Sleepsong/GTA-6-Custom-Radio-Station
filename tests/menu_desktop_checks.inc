@@ -139,7 +139,7 @@ static int check_desktop_input(){
     key(VK_DOWN);REQUIRE(g_menu.view().selected==0); // arrow navigation was replaced
     letter('S','s');REQUIRE(g_menu.view().selected==1);
     letter('W','w');REQUIRE(g_menu.view().selected==0);
-    // Typing into a text setting: Jellyfin's server (stations are named in their own files, not in the menu).
+    // Typing into a text setting: Jellyfin's server.
     key(VK_TAB);
     REQUIRE(g_menu.view().title=="Music sources");
     auto row=[](){auto v=g_menu.view();return v.rows[v.selected-v.first];};

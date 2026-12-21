@@ -63,9 +63,9 @@ int key_code(const std::string &s) { // uppercase INI token
 }
 bool valid(const Field &f, const std::string &v) {
     // " ;" starts a comment in radio.ini. The Jellyfin settings are kept in jellyfin.ini, where it is
-    // part of the value: passwords can have it.
+    // part of the value: passwords can have it. A station's lists are separated by ';' in its own file.
     if (v.size() > 1024 || std::any_of(v.begin(), v.end(), [](unsigned char c) { return c < 32 || c == 127; }) ||
-        (v.find(" ;") != v.npos && !f.key.starts_with("jellyfin")))
+        (v.find(" ;") != v.npos && !f.key.starts_with("jellyfin") && !f.key.starts_with("st_")))
         return false;
     // Below 32 kbit/s the server is asked for 32: 0 (no limit) or 32 to 320.
     if (f.key == "jellyfin_max_bitrate" && v.find_first_not_of("0123456789") == v.npos && !v.empty() &&

@@ -114,6 +114,108 @@ static int jellyfin_flow() {
     std::cout<<"Jellyfin: Sources section, hidden login, untrimmed password, status and steps passed.\n";
     return 0;
 }
+// Sources > Stations: the list, one station's settings saved to its own file, a new station, and removing one.
+static int station_menu_flow() {
+    Menu m;
+    std::map<std::string,std::string> disk;
+    std::map<std::string,std::map<std::string,std::string>> files{
+        {"Rock.ini",{{"st_name","Rock Radio"},{"st_genre","Rock; Metal"},{"st_icon",""}}},
+        {"Jazz.ini",{{"st_enabled","0"}}}};
+    std::string open_file;
+    int folder_opened=0, loads=0;
+    auto value=[&](const std::string &file,const Field &f){
+        auto &v=files[file];
+        return v.count(f.key) ? v[f.key] : f.def;
+    };
+    m.act.load=[&](auto &dst){dst=disk;return true;};
+    m.act.stations=[&]{
+        std::vector<StationEntry> out;
+        for (auto &[file,v]:files)
+            out.push_back({file,v["st_name"].empty() ? file.substr(0,file.size()-4) : v["st_name"],value(file,*field("st_enabled"))=="1"});
+        return out;
+    };
+    m.act.station_load=[&](const std::string &file,auto &dst){
+        if (!files.count(file)) return false;
+        ++loads;
+        dst.clear();
+        for (auto &f:fields()) if (f.group=="Station") dst[f.key]=value(file,f);
+        dst["@icon"]=file=="Rock.ini" ? "stations\\Rock.png" : "";
+        open_file=file;
+        return true;
+    };
+    m.act.save=[&](const Field &f,const auto &before,const auto &after)->std::string{
+        if (f.group!="Station") {disk[f.key]=after;return {};}
+        if (value(open_file,f)!=before) return "Conflict";
+        files[open_file][f.key]=after;
+        return {};
+    };
+    m.act.station_new=[&](std::string &file){
+        file="New Station.ini";
+        files[file]={{"st_name","New Station"},{"st_order","10"}};
+        return std::string();
+    };
+    m.act.station_remove=[&](const std::string &file){files.erase(file);return std::string();};
+    m.act.stations_folder=[&]{++folder_opened;return std::string("Opened the stations folder.");};
+    auto viewed=[&]{auto v=m.view();return v.values.at(v.selected-v.first);};
+    T(browse_settings(m,"Music sources") && focus_row(m,"Stations"));
+    T(m.view().description.find("stations")!=std::string::npos);
+    m.choose();
+    T(m.view().title=="Stations" && m.view().tabs.empty() && m.view().rows.size()==4);
+    T(m.view().rows.at(0)=="Open Stations Folder" && m.view().rows.at(1)=="New Station");
+    T(m.view().rows.at(2)=="Jazz" && m.view().rows.at(3)=="Rock Radio");
+    T(focus_row(m,"Jazz") && viewed()=="Off" && focus_row(m,"Rock Radio") && viewed()=="On");
+    T(m.view().note.find("restart")!=std::string::npos);
+    T(focus_row(m,"Open Stations Folder"));m.choose();
+    T(folder_opened==1 && m.message=="Opened the stations folder." && m.view().title=="Stations");
+    // One station: its own page, no tabs, its file's values.
+    T(focus_row(m,"Rock Radio"));m.choose();
+    T(m.view().title=="Rock Radio" && m.view().tabs.empty() && loads==1);
+    T(!m.switch_tab(1) || m.view().title=="Rock Radio");
+    T(focus_row(m,"Genre") && viewed()=="Rock; Metal");
+    T(focus_row(m,"Artist") && viewed()=="Any" && focus_row(m,"Leave out artists") && viewed()=="None");
+    T(focus_row(m,"Jellyfin playlists") && viewed()=="Whole library" && focus_row(m,"Jellyfin libraries") && viewed()=="All");
+    T(focus_row(m,"Logo") && viewed()=="Named like the file" && m.view().note.find("Shows stations\\Rock.png.")!=std::string::npos);
+    T(focus_row(m,"Shuffle") && viewed()=="As Shuffle is set" && focus_row(m,"Matching") && viewed()=="Part of it");
+    T(focus_row(m,"Name") && m.view().note.find("File: Rock.ini")!=std::string::npos);
+    // Lists keep their ;. A text edit saves to the station's file, not radio.ini.
+    T(focus_row(m,"Artist"));m.choose();m.type("Queen ;AC/DC");m.choose();
+    T(!m.editing() && files["Rock.ini"]["st_artist"]=="Queen ;AC/DC" && disk.empty() && viewed()=="Queen ;AC/DC");
+    T(m.message=="Saved. Takes effect after restart." && m.view().title=="Rock Radio");
+    T(focus_row(m,"Matching"));m.change(1);
+    T(files["Rock.ini"]["st_match"]=="exact" && viewed()=="Whole field");
+    // Music folder off hides its folders; Jellyfin off hides its playlists and libraries.
+    T(focus_row(m,"Folders") && focus_row(m,"Music folder"));m.choose();
+    T(files["Rock.ini"]["st_local"]=="0" && !focus_row(m,"Folders"));
+    T(focus_row(m,"Jellyfin"));m.choose();
+    T(files["Rock.ini"]["st_jellyfin"]=="0" && !focus_row(m,"Jellyfin playlists") && !focus_row(m,"Jellyfin libraries"));
+    T(focus_row(m,"Place on the wheel") && viewed()=="0" && !m.adjusting_slider());
+    m.choose();m.type("-5");m.choose();
+    T(!m.editing() && files["Rock.ini"]["st_order"]=="-5");
+    // A new name shows at once in the title; Back returns to the list on that station.
+    T(focus_row(m,"Name"));m.choose();m.type("Heavy Rock");m.choose();
+    T(m.view().title=="Heavy Rock");
+    m.back();
+    T(m.view().title=="Stations" && m.view().rows.at(m.view().selected)=="Heavy Rock");
+    // A new station opens at once.
+    T(focus_row(m,"New Station"));m.choose();
+    T(m.view().title=="New Station" && open_file=="New Station.ini" && m.message.find("Made New Station.ini")==0);
+    T(focus_row(m,"Remove Station..."));m.choose();
+    T(m.view().title=="Remove station?" && m.view().detail=="New Station.ini" && m.view().selected==0);
+    m.choose();
+    T(m.view().title=="New Station" && files.count("New Station.ini"));
+    T(focus_row(m,"Remove Station..."));m.choose();m.move(1);m.choose();
+    T(m.view().title=="Stations" && !files.count("New Station.ini") && m.message.find("stations\\removed")!=std::string::npos);
+    T(m.view().rows.size()==4);
+    m.back();
+    T(m.view().title=="Music sources" && m.view().rows.at(m.view().selected)=="Stations");
+    // Without the station's file, its page doesn't open.
+    m.act.station_load=[](const std::string &,auto &){return false;};
+    T(focus_row(m,"Stations"));m.choose();T(focus_row(m,"Jazz"));m.choose();
+    T(m.view().title=="Stations" && m.message.find("Could not read")==0);
+    m.close();
+    std::cout<<"Stations: list, per-station page, file saves, new and remove passed.\n";
+    return 0;
+}
 static int audited_layout_flow() {
     Menu m;
     std::map<std::string,std::string> disk;
@@ -127,9 +229,9 @@ static int audited_layout_flow() {
         }); return found;
     };
     m.open();
-    // Local Files is the only library entry: it heads the list, with no section headings.
+    // Stations and Local Files head the list, with no section headings.
     T(select_category(m,"Music sources") && !m.view().services_sections);
-    T(m.view().rows.at(0)=="Local Files" && m.view().rows.at(1)=="Remember song position");
+    T(m.view().rows.at(0)=="Stations" && m.view().rows.at(1)=="Local Files" && m.view().rows.at(2)=="Remember song position");
     T(select_category(m,"Wheel & appearance") && focus_row(m,"Now Playing"));
     auto arrow=[&](bool right) {
         const auto v=m.view();
@@ -159,6 +261,7 @@ static int audited_layout_flow() {
 }
 int main(int argc, char **argv) {
     T(audited_layout_flow()==0);
+    T(station_menu_flow()==0);
     T(audio_range_and_text_edits()==0);
     {
         fm::surface::Scene scene{};scene.count=2; scene.items[1].x=.25f;
@@ -214,13 +317,20 @@ int main(int argc, char **argv) {
         T(!f.description.empty() && f.description.size() <= 74);
     }
     // In the menu the controls preset waits for a restart (the menu says so when it saves).
-    // Jellyfin connects when the game starts.
+    // Jellyfin connects, and the stations are read, when the game starts.
     for(const auto &f:fields()) if(f.tier!=Tier::ini) { T(!f.restart || f.key == "controls_preset" ||
-                                                          f.key.starts_with("jellyfin")); }
+                                                          f.key.starts_with("jellyfin") || f.group == "Station"); }
+    // A station's settings are kept in its own file: all on its page, all read at the next start.
+    int station_keys=0;
+    for(const auto &f:fields()) if(f.key.starts_with("st_")) {
+        ++station_keys;
+        T(f.group == "Station" && f.tier == Tier::regular && f.restart);
+    } else T(f.group != "Station");
+    T(station_keys == 19 && valid(*field("st_genre"), "Rock ;Jazz") && valid(*field("st_icon"), "C:\\Logos\\rock.png"));
     T(field("radio_clock")->label=="Radio Clock" && field("radio_clock")->def=="1");
     T(field("pause_when_unfocused")->label=="Pause when unfocused" && field("pause_when_unfocused")->def=="0");
     T(values(cfg).at("radio_clock")=="1" && values(cfg).at("pause_when_unfocused")=="0");
-    T(keys.size() == 99 && !keys.count("pad_scrub_hold"));
+    T(keys.size() == 118 && !keys.count("pad_scrub_hold"));
     T(keys.count("key_add_youtube") == 0 && keys.count("pad_add_youtube") == 0);
     // Only the music folder and Jellyfin are left: no setting of the removed sources, and every station
     // names itself in its own file.
@@ -252,12 +362,13 @@ int main(int argc, char **argv) {
     const auto packaged = values(cfg);
     for (auto &kv : packaged)
         T(keys.count(kv.first));
-    // The remaining catalog keys are unshipped compatibility settings, and the Jellyfin ones, kept in jellyfin.ini.
+    // The remaining catalog keys are unshipped compatibility settings, the Jellyfin ones, kept in jellyfin.ini,
+    // and the station ones, kept in each station's file.
     for (const auto &key : keys)
         T(packaged.count(key) || key == "media_slider" || key == "speaker_bar_x" || key == "speaker_bar_y" ||
-          key.starts_with("jellyfin"));
+          key.starts_with("jellyfin") || key.starts_with("st_"));
     for (auto &kv : packaged)
-        T(!kv.first.starts_with("jellyfin"));
+        T(!kv.first.starts_with("jellyfin") && !kv.first.starts_with("st_"));
     T(!field("key_menu") && !field("pad_menu"));
     {
         // Tap / hold on one wheel button (src/wheel_hold.hpp).

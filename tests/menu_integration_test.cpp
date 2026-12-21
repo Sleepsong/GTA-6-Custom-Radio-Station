@@ -34,6 +34,8 @@ static std::string get(const fs::path &p) {
 #include "menu_focus_live_checks.inc"
 #include "menu_pause_checks.inc"
 #include "menu_native_checks.inc"
+#include "menu_native_station_checks.inc"
+#include "menu_station_live_checks.inc"
 static int check_volume_saves(const fs::path& root) {
     // The second '=' is the binding itself, not an empty value or a second delimiter.
     const auto defaults = parse_config(kDefaultIni);
@@ -156,7 +158,10 @@ int wmain(int argc, wchar_t **argv) {
     if(argc==3 && std::wstring(argv[1])==L"--check-logo")return check_default_logo(argv[2]);
     if(argc==3 && std::wstring(argv[1])==L"--check-volume")return check_volume_saves(argv[2]);
     if((argc==2 && std::wstring(argv[1])==L"--check-native") ||
-       (argc==3 && std::wstring(argv[1])==L"--check-pause"))return check_native_radio();
+       (argc==3 && std::wstring(argv[1])==L"--check-pause")){
+        if(const int failed=check_native_radio())return failed;
+        return check_native_stations();
+    }
     if(argc==2 && std::wstring(argv[1])==L"--check-focus")return check_menu_focus_lifecycle();
     if(argc==3 && std::wstring(argv[1])==L"--mock-desktop")return mock_desktop_client(argv[2]);
     REQUIRE(argc >= 2);
@@ -350,10 +355,10 @@ int wmain(int argc, wchar_t **argv) {
     REQUIRE(check_desktop_input() == 0);
     g_menu.open();
     REQUIRE(g_menu.view().title=="Playback & volume" && g_menu.switch_tab(1));
-    REQUIRE(g_menu.view().rows[0]=="Local Files");
+    REQUIRE(g_menu.view().rows[0]=="Stations" && g_menu.view().rows[1]=="Local Files");
     // Test a real folder-open request only in explicitly selected smoke runs.
     if (argc >= 3) {
-        g_menu.choose();g_menu.choose();
+        g_menu.move(1);g_menu.choose();g_menu.choose();
         REQUIRE(g_menu.message == "Opened your music folder.");g_menu.back();
     }
     g_menu.close();
@@ -476,6 +481,7 @@ int wmain(int argc, wchar_t **argv) {
         save_option(*fm::menu::field("level_songs"),"1","0").empty() && !fm::level_track_config().on;
     fm::level_stop(); REQUIRE(level_saved);
     REQUIRE(check_jellyfin_live(root)==0);
+    REQUIRE(check_station_live(root)==0);
     // Station icons: each station's own picture, as a texture of its own.
     REQUIRE(fm::station_logo_asset(0) == fm::ui_texture_key("gta6cr/station_1"));
     REQUIRE(fm::station_logo_asset(11) == fm::ui_texture_key("gta6cr/station_12") && fm::station_logo_asset(0) != fm::kCustomLogoAsset);

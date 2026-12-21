@@ -406,6 +406,57 @@ void icon_tests()
     CHECK(c.empty());
 }
 
+void menu_edit_tests()
+{
+    const std::string text =
+        "\xEF\xBB\xBF; my station\r\n"
+        "Name = Rock Radio\r\n"
+        "genre = Rock; Metal\r\n"
+        "; a note about genres\r\n"
+        "Genres = Punk\r\n"
+        "logo = rock.png\r\n"
+        "shuffle = 0\r\n"
+        "not_artist = Nickelback\r\n";
+    auto v = fm::station_menu_values("Rock.ini", text);
+    CHECK(v.at("st_name") == "Rock Radio" && v.at("st_genre") == "Rock; Metal; Punk" && v.at("st_icon") == "rock.png");
+    CHECK(v.at("st_shuffle") == "0" && v.at("st_enabled") == "1" && v.at("st_local") == "1");
+    CHECK(v.at("st_not_artist") == "Nickelback" && v.at("st_match") == "contains" && v.at("st_order") == "0");
+    CHECK(v.at("st_title").empty() && v.size() == 19);
+    // The key's first line takes the value, its other lines go; comments and other keys stay.
+    std::string e = fm::station_menu_edit(text, "st_genre", " Jazz ;; Blues ;");
+    CHECK(e == "\xEF\xBB\xBF; my station\r\nName = Rock Radio\r\ngenre = Jazz; Blues\r\n; a note about genres\r\n"
+               "logo = rock.png\r\nshuffle = 0\r\nnot_artist = Nickelback\r\n");
+    CHECK(fm::station_menu_values("Rock.ini", e).at("st_genre") == "Jazz; Blues");
+    // Another spelling of the key is kept as it is written.
+    e = fm::station_menu_edit(text, "st_icon", "new.png");
+    CHECK(e.find("logo = new.png\r\n") != std::string::npos && e.find("rock.png") == std::string::npos);
+    // shuffle: default writes it empty.
+    e = fm::station_menu_edit(text, "st_shuffle", "default");
+    CHECK(e.find("shuffle = \r\n") != std::string::npos && fm::station_menu_values("Rock.ini", e).at("st_shuffle") == "default");
+    // A key the file doesn't have goes at the end, with the file's line ending.
+    e = fm::station_menu_edit(text, "st_artist", "AC/DC");
+    CHECK(e == text + "artist = AC/DC\r\n");
+    e = fm::station_menu_edit("name = x\nmatch = exact", "st_title", "Love");
+    CHECK(e == "name = x\nmatch = exact\ntitle = Love\n");
+    // A BOM on the key's own line stays in front of it.
+    e = fm::station_menu_edit("\xEF\xBB\xBFname = a\r\n", "st_name", "b");
+    CHECK(e == "\xEF\xBB\xBFname = b\r\n");
+    CHECK(fm::station_menu_values("x.ini", e).at("st_name") == "b");
+    // Unknown keys change nothing; an empty file gets CRLF.
+    CHECK(fm::station_menu_edit(text, "volume", "1") == text);
+    CHECK(fm::station_menu_edit("", "st_enabled", "0") == "enabled = 0\r\n");
+    // A new station's file reads back as every song, on, at its order.
+    const auto n = fm::parse_station("New Station.ini", fm::new_station_text(" Late Night ", 40));
+    CHECK(n.name == "Late Night" && n.enabled && n.order == 40 && n.local && n.jellyfin && n.problems.empty());
+    CHECK(!n.filters_songs() && n.shuffle == -1 && !n.exact);
+    // The list order: order, then file name, the ones that are off too.
+    std::vector<fm::StationConfig> all = {fm::parse_station("b.ini", "order = 5"),
+                                          fm::parse_station("a.ini", "order = 5\nenabled = 0"),
+                                          fm::parse_station("z.ini", "order = -1")};
+    const auto sorted = fm::sorted_stations(all);
+    CHECK(sorted.size() == 3 && sorted[0].file == "z.ini" && sorted[1].file == "a.ini" && sorted[2].file == "b.ini");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -420,6 +471,7 @@ int main(int argc, char** argv)
     build_tests();
     genre_tests();
     icon_tests();
+    menu_edit_tests();
     tag_file_tests(dir);
     library_tests(dir);
     std::printf("stations: %d passed, %d failed\n", g_pass, g_fail);

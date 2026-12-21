@@ -89,15 +89,18 @@ static int check_native_radio(){
     REQUIRE(row("volume").enabled && row("shuffle").enabled);
     REQUIRE(row("volume").kind==NativeRow::slider && row("world_genre").kind==NativeRow::choice);
     REQUIRE(row("files.open").kind==NativeRow::action && row("jellyfin_library_source").kind==NativeRow::action);
-    REQUIRE(ix("links.open")==n.items().size());   // no YouTube Links: Local Files is the only library
+    REQUIRE(ix("links.open")==n.items().size());   // no YouTube Links: Stations and Local Files are the library
+    REQUIRE(row("stations.open").kind==NativeRow::action && ix("stations.open")+1==ix("files.open"));
     auto command=[&](unsigned event,std::string id){
         auto i=ix(id);
         return i<n.items().size() && n.command(event,i,n.items()[i].token) && fm::pause_row::publish(n);
     };
-    int expected=0,hidden=0;
+    int expected=0,hidden=0,per_station=0;
     for(const auto& f:fields()){
         auto i=ix(f.key);
         if(f.tier==Tier::ini){++hidden;REQUIRE(i==n.items().size());continue;}
+        // A station's settings are on its own page, under Sources > Stations.
+        if(station_setting(f)){++per_station;REQUIRE(i==n.items().size());continue;}
         ++expected;
         REQUIRE(i<n.items().size());
         REQUIRE(row(f.key).help.find("Default:")!=std::string::npos);
@@ -109,7 +112,7 @@ static int check_native_radio(){
         REQUIRE(help.find("Saves automatically.")==std::string::npos);
     }
     REQUIRE(!field("pad_scrub_hold") && ix("pad_scrub_hold")==n.items().size());
-    REQUIRE(expected==67 && hidden==32);
+    REQUIRE(expected==67 && hidden==32 && per_station==19);
     REQUIRE(row("volume").label=="Custom Radio (%)" && row("game_radio_volume").label=="Built-in stations (%)");
     REQUIRE(row("volume").help.find("100%")!=std::string::npos);
     REQUIRE(row("key_pause").label=="Play / pause: Pause");
@@ -243,8 +246,8 @@ static int check_native_radio(){
     }
     REQUIRE(controls==std::vector<std::string>({"PRESET","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
     REQUIRE(advanced==std::vector<std::string>({"AUDIO","PLAYBACK","JELLYFIN","CONTROLLER - ANYTIME"}));
-    if(n.items().size()!=68)std::fprintf(stderr,"native rows: %zu\n",n.items().size());
-    REQUIRE(n.items().size()==68);
+    if(n.items().size()!=69)std::fprintf(stderr,"native rows: %zu\n",n.items().size());
+    REQUIRE(n.items().size()==69);
     REQUIRE(change("key_vol_down") && change("record") && n.input("[",false,true) && change("save"));
     REQUIRE(change("key_vol_up") && change("record") && n.input("]",false,true) && change("save"));
     REQUIRE(command(8,"key_vol_up") && data["key_vol_up"]=="=" && data["key_vol_down"]=="[");

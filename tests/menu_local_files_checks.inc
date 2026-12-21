@@ -23,7 +23,7 @@ static int check_local_library(const fs::path& root)
     put(base/"radio.ini","shuffle=0\n");
     fm::menu::Menu m;
     m.act=g_menu.act; m.open();
-    REQUIRE(m.switch_tab(1)); m.choose(); m.scroll(2); m.choose();
+    REQUIRE(m.switch_tab(1) && m.view().rows.at(1)=="Local Files"); m.move(1); m.choose(); m.scroll(2); m.choose();
     REQUIRE(m.view().title=="Delete local file?" && m.view().detail==key);
     const auto saved=base/L"saved-original", stamp_source=base/L"replacement.tmp";
     put(stamp_source,"replaced A");

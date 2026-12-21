@@ -16,7 +16,7 @@ For **GTA VI 1.0.2.1 on Windows** with a VISE-compatible runner. Using Frontier?
 2. **Choose [1] Install / Update** and select your runner folder. At the [VISE prompt](#which-vise-option-should-i-pick), choose **1** for a fresh install or **2** to keep a working VISE.
 3. **Add music.** Put songs in the `music` folder of your [radio folder](#where-your-files-live), or set up [Jellyfin](#jellyfin).
 4. **Start the game once.** It makes a `stations` folder with **Custom.ini** (every song, on the wheel) and four examples that are off. Get in a car and pick **Custom** on the radio wheel.
-5. **Make your own stations.** Copy `Custom.ini` under a new name, choose its songs (see [Stations](#stations)), add a picture with the same name for its logo, and restart the game.
+5. **Make your own stations.** Open **Pause → Custom Radio Settings → Sources → Stations**, choose **New Station**, pick its songs, name and logo, and restart the game. See [Stations](#stations).
 
 ![Custom Radio playing Blinding Lights by The Weeknd, with Now Playing, playback progress and keyboard and controller shortcuts](docs/screenshot.png)
 
@@ -24,7 +24,7 @@ For **GTA VI 1.0.2.1 on Windows** with a VISE-compatible runner. Using Frontier?
 
 ## Stations
 
-Every `.ini` file in the `stations` folder (beside `radio.ini`) is one station, with its own place on the radio wheel. Edit them with Notepad, then **restart the game**: stations are read when the game starts. New songs in the music folder join the stations they belong to within a few seconds, without a restart.
+Every `.ini` file in the `stations` folder (beside `radio.ini`) is one station, with its own place on the radio wheel. Make and change them in the game's [Stations menu](#stations-menu), or edit the files with Notepad. Then **restart the game**: stations are read when the game starts. New songs in the music folder join the stations they belong to within a few seconds, without a restart.
 
 ```ini
 ; stations\Rock Radio.ini
@@ -80,6 +80,19 @@ Save that as `Rock Radio.ini`, put `Rock Radio.png` next to it, restart, and **R
 - A station whose songs aren't found yet (Jellyfin still connecting) shows **Finding this station's songs...**; one with no matching songs stays silent. `radio.log` lists each station with its number of songs, and any line in its file it didn't understand.
 - The station keys (**Next / Previous station**) don't switch stations while your stations are on the wheel: pick them on the wheel. With `mode=hotkey` or `mode=radio_off` in `radio.ini`, your stations aren't on the wheel and those keys switch between them.
 - Reading tags is quick after the first time: the mod keeps what it read in `cache\tags.txt`.
+
+### Stations menu
+
+**Pause → Custom Radio Settings → Sources → Stations** lists every station file, in wheel order, the ones that are off too.
+
+- **Open Stations Folder** opens the folder in Explorer, for logo pictures and the files themselves.
+- **New Station** makes `New Station.ini` with every song, after your other stations on the wheel, and opens it.
+- **Select a station** to change it. Each row is one key of its file: **On the wheel** (`enabled`), **Name**, **Logo** (`icon`), **Shuffle**, **Music folder** (`local`), **Folders**, **Jellyfin**, **Jellyfin playlists**, **Jellyfin libraries** (`library_source`), **Title**, **Artist**, **Album**, **Genre**, the four **Leave out** rows (`exclude_…`), **Matching** (`match`) and **Place on the wheel** (`order`).
+- **Logo** says which picture the station shows, or that it has none and shows the default logo.
+- Separate several values with `;`, as in the file. An empty row doesn't filter: **Any**, **None**, **All** or **Whole library**.
+- **Remove Station...** moves the station's file to `stations\removed` after you confirm. To bring it back, move the file back to the `stations` folder.
+
+The menu changes only the line it saves and keeps your comments and other lines. If the file was changed outside the menu while it was open, nothing is saved: back out, select the station again and redo the change. Changes take effect after you **restart the game**. The file name doesn't change when you rename a station: rename the file in Explorer if you want to.
 
 ## Station logos
 
@@ -205,7 +218,7 @@ Open **Pause → Custom Radio Settings**, directly below **Settings**. There's n
 | Resume where I left off when tuning back in | Turn off **Playback → Radio Clock**. By default, a station keeps moving while you're tuned away or out of range. Pausing stops the clock. |
 | Even out quiet and loud songs | **Playback → Even out song volume** is on by default. The mod uses ReplayGain tags or measures the track. Adjust the target under **Advanced → Audio**. Changes start with the next song. |
 | Hear your station in other cars | With game audio on, set **World → Genre filter** to **Any taste**, then adjust **Custom Radio chance**. At 10%, about one in ten eligible station choices is your first station (the one with the lowest `order`). Fixed stations and radios already playing don't change. Choose **Off** to stop new picks. For different chances in cars and in places (shops, bars, clubs), set `car_share` and `place_share` in `radio.ini`. |
-| Rename a station | Change `name =` in its file in the `stations` folder and restart the game. |
+| Rename a station | In **Sources → Stations**, select the station and change **Name**, then restart the game. Or change `name =` in its file. |
 | See the lyrics | Turn on **Appearance → Show lyrics**. The current synced line of the song playing shows at the bottom of the screen. |
 
 Sliders and switches save automatically. Choose **Save** for text, exact numbers and bindings. **Restore default** resets one setting. **Restore all** resets only the current tab. Both act immediately and leave your music, stations and Jellyfin login alone.

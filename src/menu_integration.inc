@@ -103,14 +103,68 @@ struct JellyfinSave {
         return err;
     }
 };
+// Settings > Music sources > Stations. Each station's settings (st_*) are kept in its own file in the
+// stations folder, beside whatever else the player wrote there. They take effect at the next start.
+static std::wstring stations_dir() { return g_dir + L"\\stations"; }
+static std::string g_menu_station;   // the station file the menu has open, e.g. "Rock.ini" (UTF-8)
+// A file name the menu hands back: one .ini file in the stations folder, never a path.
+static bool station_file_name(const std::string& name) {
+    return name.size() > 4 && name.find_first_of("\\/:*?\"<>|") == name.npos && name.front() != '.' &&
+           fm::lower_ascii(name).ends_with(".ini");
+}
+static std::vector<fm::StationConfig> menu_station_files() {
+    std::vector<fm::StationConfig> all;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((stations_dir() + L"\\*.ini").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return all;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const auto name = narrow(fd.cFileName);
+        std::string text;
+        if (!station_file_name(name) || !read_text(stations_dir() + L"\\" + fd.cFileName, text)) continue;
+        all.push_back(fm::parse_station(name, text));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return fm::sorted_stations(std::move(all));
+}
+struct StationSave {
+    std::wstring path;
+    std::string text, next;
+    // Checks the edits against the station's file as it is now, and works out the file after them.
+    std::string prepare(const std::vector<fm::menu::SettingEdit>& edits) {
+        if (edits.empty()) return {};
+        if (!station_file_name(g_menu_station)) return "Open a station first.";
+        path = stations_dir() + L"\\" + widen(g_menu_station);
+        if (!fm::menu::read_file(path, text)) return "Could not read this station's file. It may have been moved.";
+        const auto current = fm::station_menu_values(g_menu_station, text);
+        next = text;
+        for (const auto& edit : edits) {
+            const auto& f = *edit.field;
+            if (!fm::menu::valid(f, edit.after)) return "Invalid setting.";
+            const auto it = current.find(f.key);
+            if ((it == current.end() ? f.def : it->second) != edit.before) return outside_edit;
+            next = fm::station_menu_edit(next, f.key, edit.after);
+        }
+        return {};
+    }
+    std::string commit() {
+        std::string err;
+        if (next == text || fm::menu::replace_file(path, text, next, err)) return {};
+        return err;
+    }
+};
 static std::string save_radio_ini(const std::vector<fm::menu::SettingEdit>& edits);
 static std::string save_options(const std::vector<fm::menu::SettingEdit>& all) {
-    std::vector<fm::menu::SettingEdit> edits, jellyfin;
-    for (const auto& edit:all) (jellyfin_option(*edit.field) ? jellyfin : edits).push_back(edit);
+    std::vector<fm::menu::SettingEdit> edits, jellyfin, station;
+    for (const auto& edit:all)
+        (fm::menu::station_setting(*edit.field) ? station : jellyfin_option(*edit.field) ? jellyfin : edits).push_back(edit);
     JellyfinSave js;
+    StationSave ss;
     if (auto failure=js.prepare(jellyfin); !failure.empty()) return failure;
+    if (auto failure=ss.prepare(station); !failure.empty()) return failure;
     if (auto failure=save_radio_ini(edits); !failure.empty()) return failure;
-    return js.commit();
+    if (auto failure=js.commit(); !failure.empty()) return failure;
+    return ss.commit();
 }
 static std::string save_radio_ini(const std::vector<fm::menu::SettingEdit>& edits) {
     if (edits.empty()) return {};
@@ -226,6 +280,83 @@ void setup_radio_menu() {
             return "Music folder not found.";
         auto result = ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return (INT_PTR)result > 32 ? "Opened your music folder." : "Could not open the music folder.";
+    };
+    a.stations = [] {
+        std::vector<fm::menu::StationEntry> out;
+        for (const auto& st : menu_station_files()) out.push_back({st.file, st.shown_name(), st.enabled});
+        return out;
+    };
+    a.station_load = [](const std::string& file, auto& m) {
+        std::string text;
+        if (!station_file_name(file) || !fm::menu::read_file(stations_dir() + L"\\" + widen(file), text)) return false;
+        m = fm::station_menu_values(file, text);
+        g_menu_station = file;
+        // The picture it shows, found as at startup; shown from the radio folder when it's in there.
+        auto& icon = m["@icon"];
+        const auto radio = narrow(g_dir);
+        for (const auto& c : fm::station_icon_candidates(fm::parse_station(file, text), narrow(stations_dir()), radio)) {
+            const DWORD attr = GetFileAttributesW(widen(c).c_str());
+            if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            icon = c.size() > radio.size() + 1 && fm::lower_ascii(c.substr(0, radio.size() + 1)) == fm::lower_ascii(radio + "\\")
+                       ? c.substr(radio.size() + 1) : c;
+            break;
+        }
+        return true;
+    };
+    a.station_new = [](std::string& file) -> std::string {
+        CreateDirectoryW(stations_dir().c_str(), nullptr);
+        const auto all = menu_station_files();
+        int order = 0;
+        for (size_t i = 0; i < all.size(); ++i) order = i ? (std::max)(order, all[i].order) : all[i].order;
+        if (!all.empty()) order = order > 99989 ? 99999 : order + 10;   // after the others on the wheel
+        for (int n = 1; n < 1000; ++n) {
+            const auto name = n == 1 ? std::string("New Station") : "New Station " + std::to_string(n);
+            const auto path = stations_dir() + L"\\" + widen(name + ".ini");
+            // CREATE_NEW: never over a file that is there, a station that's off included.
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE) {
+                const auto e = GetLastError();
+                if (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) continue;
+                return "Could not make a station file in the stations folder.";
+            }
+            const auto text = fm::new_station_text(name, order);
+            DWORD wrote = 0;
+            const bool ok = WriteFile(h, text.data(), DWORD(text.size()), &wrote, nullptr) && wrote == text.size();
+            CloseHandle(h);
+            if (!ok) {
+                DeleteFileW(path.c_str());
+                return "Could not write the new station's file.";
+            }
+            file = name + ".ini";
+            logf("custom-radio: the Stations menu made stations\\%s", file.c_str());
+            return {};
+        }
+        return "There are too many new stations. Rename some first.";
+    };
+    a.station_remove = [](const std::string& file) -> std::string {
+        if (!station_file_name(file)) return "Could not move this station's file.";
+        const auto removed = stations_dir() + L"\\removed";
+        CreateDirectoryW(removed.c_str(), nullptr);
+        const auto from = stations_dir() + L"\\" + widen(file);
+        const auto stem = file.substr(0, file.size() - 4);
+        for (int n = 1; n < 1000; ++n) {
+            const auto name = n == 1 ? file : stem + " (" + std::to_string(n) + ").ini";
+            // Never over a station removed before: the next free name.
+            if (MoveFileExW(from.c_str(), (removed + L"\\" + widen(name)).c_str(), 0)) {
+                if (g_menu_station == file) g_menu_station.clear();
+                logf("custom-radio: the Stations menu moved stations\\%s to stations\\removed\\%s", file.c_str(), name.c_str());
+                return {};
+            }
+            const auto e = GetLastError();
+            if (e == ERROR_FILE_NOT_FOUND) return "This station's file is gone already.";
+            if (e != ERROR_ALREADY_EXISTS && e != ERROR_FILE_EXISTS) return "Could not move this station's file.";
+        }
+        return "Could not move this station's file.";
+    };
+    a.stations_folder = []() -> std::string {
+        CreateDirectoryW(stations_dir().c_str(), nullptr);
+        auto result = ShellExecuteW(nullptr, L"open", stations_dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return (INT_PTR)result > 32 ? "Opened the stations folder." : "Could not open the stations folder.";
     };
 }
 #include "menu_native_input.inc"

@@ -97,6 +97,21 @@ std::vector<std::string> station_icon_candidates(const StationConfig& s, const s
 // The picture formats a logo can be (Windows decodes them; WebP needs its codec, part of Windows 10 1809 and later).
 inline constexpr const char* kPictureExtensions[] = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"};
 
+// All the station files in wheel order (order, then file name), the ones that are off too.
+std::vector<StationConfig> sorted_stations(std::vector<StationConfig> all);
+
+// ---- the in-game Stations menu ---------------------------------------------------------------------------------
+// The menu shows a station's settings under keys of its own (st_name, st_genre, ...; see menu_catalog.inc), as the
+// menu shows them: lists joined with "; ", 1 / 0 for yes and no, shuffle as default / 1 / 0, match as contains /
+// exact.
+std::map<std::string, std::string> station_menu_values(const std::string& file_name, const std::string& text);
+// The file after the menu sets one of them: the first line of that key (in any of its spellings) takes the value and
+// the key's other lines go (a key on several lines adds up, so they would add to it); with no line, one is added at
+// the end. Comments, other keys and the file's line endings stay as they are. Lists are written "a; b; c".
+std::string station_menu_edit(const std::string& text, const std::string& menu_key, const std::string& value);
+// The file of a station made in the menu: every key, with every song (local and Jellyfin), on the wheel.
+std::string new_station_text(const std::string& name, int order);
+
 // Lower case for ASCII letters (other bytes as they are).
 std::string lower_ascii(std::string s);
 

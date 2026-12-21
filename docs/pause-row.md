@@ -25,8 +25,8 @@ not visible in exclusive fullscreen, try borderless mode.
   meter and seconds for exact entry. The cache slider covers 0–16 GiB in
   256 MiB steps and expands for larger saved values. Select it for presets or
   an exact size up to 1,000,000 MiB. A disk space warning appears above 16 GiB.
-* **Station names and logos** aren't in the menu: each station's file in the `stations` folder sets its
-  `name` and `icon` (see [Stations](../README.md#stations)). Restart the game after changing them.
+* **Station names and logos** are set per station under **Sources → Stations** (the `name` and `icon`
+  of its file in the `stations` folder, see [Stations](../README.md#stations)). Restart the game after changing them.
   The plugin includes the CUSTOM artwork for stations without their own logo. Your own `logo.png` still takes priority.
   The logo filename is INI-only: set `custom_logo` in `radio.ini` and restart.
   Blank selects a game icon instead. The default `station_icon=-1` uses the hidden station slot.
@@ -63,6 +63,9 @@ not visible in exclusive fullscreen, try borderless mode.
 * **Controller - Radio wheel** also has the held actions: **Next station (hold)**,
   **Previous station (hold)**, **Play / pause (hold)** and their hold times
   (0 to 10 seconds in half-second steps; select for an exact time, 0 acts on press).
+* **Sources → Stations** lists the station files, with Open Stations Folder and New Station.
+  Selecting a station shows its settings, saved to its own file; Remove Station... moves the file to
+  `stations\removed` after a confirmation. Changes take effect after a restart.
 * **Sources → Local Files** lists local tracks and includes Open Music Folder
   and Refresh. Each entry has a details page. Long lists use scrollable groups
   of 128. The help panel shows the path so you can distinguish identical names.

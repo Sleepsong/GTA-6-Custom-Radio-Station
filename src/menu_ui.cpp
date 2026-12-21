@@ -52,7 +52,8 @@ static std::vector<std::string> split(const std::string &s) {
     return v;
 }
 static bool numeric(const Field &f) { return f.kind == "int" || f.kind == "float"; }
-static bool inline_number(const Field &f) { return numeric(f) && f.high>f.low; }
+// A station's place on the wheel is a number to type, not a slider over its whole range.
+static bool inline_number(const Field &f) { return numeric(f) && f.high>f.low && f.key!="st_order"; }
 static std::string number(double n);
 static std::string effective_number(const Field &f,const std::string &value) {
     if (f.key!="music_boost" && f.key!="scrub_step_seconds" && f.key!="volume_step" &&
@@ -236,12 +237,27 @@ static std::string named_choice(const Field &f, const std::string &s) {
         if (s == "1") return "On radio changes";
         if (s == "2") return "Every song";
     }
+    if (f.key == "st_shuffle") {
+        if (s == "1") return "On";
+        if (s == "0") return "Off";
+        return "As Shuffle is set";
+    }
+    if (f.key == "st_match") return upper(s) == "EXACT" ? "Whole field" : "Part of it";
     return choice_name(s);
 }
 static std::string shown(const Field &f, const std::string &s) {
     // No library named: every music library on the server.
     if (f.key == "jellyfin_library_source" && s.find_first_not_of(" \t;") == s.npos)
         return "All";
+    // A station's filters: empty takes every song.
+    if (station_setting(f) && f.kind == "text" && s.find_first_not_of(" \t;") == s.npos) {
+        if (f.key == "st_name") return "The file name";
+        if (f.key == "st_icon") return "Named like the file";
+        if (f.key == "st_playlist") return "Whole library";
+        if (f.key == "st_libraries") return "All";
+        if (f.key.starts_with("st_not_")) return "None";
+        return "Any";
+    }
     if (s.empty())
         return shortcut(f) ? "Unassigned" : "(empty)";
     if (secret(f))
@@ -276,6 +292,8 @@ bool Menu::show_field(const Field &f, Tier tier) const {
     if (f.key == "pad_wheel_vol_up" || f.key == "pad_wheel_vol_down" || f.key == "volume_step")
         return get("wheel_volume") == "1";
     if (f.key.starts_with("jellyfin_")) return get("jellyfin") == "1";
+    if (f.key == "st_folder") return get("st_local") == "1";
+    if (f.key == "st_playlist" || f.key == "st_libraries") return get("st_jellyfin") == "1";
     if (f.key == "key_toggle" || f.key == "pad_toggle") return upper(get("mode")) != "RADIO_OFF";
     // A controls preset owns every shortcut; the rows show its bindings until Custom is chosen.
     if (shortcut(f) && preset_active() && preset_binding(f.key)) return false;
@@ -332,7 +350,9 @@ void Menu::open() {
     failed_inline=nullptr; inline_error.clear();
     opened_at = GetTickCount64();
     data.clear();
-    advanced = specific_genre = false;
+    advanced = specific_genre = station_mode = false;
+    station_rows.clear();
+    station_list.clear();
     // Audio state changes asynchronously. Don't let a retry insert or remove
     // an option under the cursor mid-session. Reopening refreshes capabilities.
     opened_audio = act.audio ? act.audio() : AudioPath::game;
@@ -346,6 +366,9 @@ void Menu::close() {
     flush_slider();
     go(0);
     local_rows.clear();
+    station_rows.clear();
+    station_list.clear();
+    station_mode = false;
     message.clear();
 }
 void Menu::dismiss() {
@@ -395,6 +418,7 @@ void Menu::select_tab(const std::string &id, int selected) {
 }
 bool Menu::switch_tab(int dir) {
     if (page != 4) return false;
+    if (station_mode) return true;   // one station's page has no tabs
     const auto cats = categories(advanced);
     if (!cats.empty()) {
         const int i = (category_index + dir + (int)cats.size()) % (int)cats.size();
@@ -409,9 +433,49 @@ void Menu::refresh_local_files() {
     if (act.local_files) for (auto &[path,name]:act.local_files())
         local_rows.push_back({std::move(name),std::move(path),{},false,{}});
 }
+// The station list: Open Stations Folder, New Station, then every station file in wheel order.
+void Menu::refresh_stations() {
+    station_rows.clear();
+    station_list = act.stations ? act.stations() : std::vector<StationEntry>{};
+    station_rows.push_back({"Open Stations Folder","@folder",{},false,{}});
+    station_rows.push_back({"New Station","@new",{},false,{}});
+    for (const auto &st : station_list)
+        station_rows.push_back({st.name.empty() ? st.file : st.name, st.file, st.enabled ? "On" : "Off", true, {}});
+}
+// One station's settings: page 4 with the Station fields, read from its file.
+bool Menu::open_station(const std::string &file, int list_index) {
+    std::map<std::string, std::string> values;
+    if (!act.station_load || !act.station_load(file, values)) {
+        message = "Could not read this station's file. Refresh the list and try again.";
+        return false;
+    }
+    for (auto it = data.begin(); it != data.end();)   // the last station's values go
+        it = it->first.starts_with("st_") || it->first == "@icon" ? data.erase(it) : std::next(it);
+    for (auto &[key, value] : values) data[key] = value;
+    station_file = file;
+    station_index = list_index;
+    station_title = file;
+    for (const auto &st : station_list)
+        if (st.file == file && !st.name.empty()) station_title = st.name;
+    station_mode = true;
+    group = "Station";
+    go(4);
+    return true;
+}
+void Menu::leave_station(int focus) {
+    station_mode = false;
+    refresh_stations();
+    if (focus < 0) {
+        focus = 2;
+        for (size_t i = 0; i < station_list.size(); ++i)
+            if (station_list[i].file == station_file) focus = int(i) + 2;
+    }
+    go(stations_list, std::clamp(focus, 0, int(station_rows.size()) - 1));
+}
 Menu::Rows Menu::rows() const {
     Rows result;
     if (page==local_list) {result.snapshot=&local_rows; return result;}
+    if (page==stations_list) {result.snapshot=&station_rows; return result;}
     auto &r=result.generated;
     auto add = [&](std::string l, std::string id, std::string value = {}, bool restart = false, std::string pad = {}) {
         r.push_back({std::move(l), std::move(id), std::move(value), restart, std::move(pad)});
@@ -422,7 +486,10 @@ Menu::Rows Menu::rows() const {
     }
     if (page == 4) {
         auto tier = advanced ? Tier::advanced : Tier::regular;
-        if (!advanced && group==groups[sources_tab]) add("Local Files","@files");
+        if (!advanced && !station_mode && group==groups[sources_tab]) {
+            add("Stations","@stations");
+            add("Local Files","@files");
+        }
         if (group == "Controls") {
             auto cell = [&](const Field *f) { return f && show_field(*f, tier) ? display(*f,setting(*f)) : "-"; };
             for (const auto &b : bindings) {
@@ -435,6 +502,7 @@ Menu::Rows Menu::rows() const {
         for (auto &f : fields())
             if (f.group == group && !shortcut(f) && show_field(f, tier))
                 add(f.label, f.key, display(f,numeric(f) ? numeric_value(f) : setting(f)), f.restart);
+        if (station_mode) add("Remove Station...","@remove_station");
     }
     if (page == 8) {
         auto tier = advanced ? Tier::advanced : Tier::regular;
@@ -473,6 +541,10 @@ Menu::Rows Menu::rows() const {
     if (page==local_confirm) {
         add("Keep file","keep");
         add("Delete file","delete");
+    }
+    if (page==station_confirm) {
+        add("Keep station","keep");
+        add("Remove station","remove");
     }
     return result;
 }
@@ -580,9 +652,16 @@ void Menu::back() {
         footer = Footer::rows;
         return;
     }
-    if (page==local_list) {
+    if (page==local_list || page==stations_list) {
+        const bool files=page==local_list;
         select_tab(groups[sources_tab],sources_tab);
-        index=0;
+        index=files ? 1 : 0;   // back on Local Files or Stations
+    } else if (page==station_confirm) {
+        go(4,(int)rows().size());
+        index=std::max(0,(int)rows().size()-1);   // back on Remove Station...
+        top_row=first_visible((int)rows().size());
+    } else if (page==4 && station_mode) {
+        leave_station();
     } else if (page==local_confirm) {
         go(local_list,local_index);
     } else if (page == 5) {
@@ -794,12 +873,32 @@ void Menu::choose() {
         refresh_local_files();
         go(local_list,std::min(local_index,(int)local_rows.size()-1));
         if (message.empty()) message="Moved to removed-music. Restore it from there if needed.";
+    } else if (page==stations_list) {
+        if (id=="@folder") { if (act.stations_folder) message=act.stations_folder(); }
+        else if (id=="@new") {
+            std::string file;
+            const auto err=act.station_new ? act.station_new(file) : std::string("Stations unavailable.");
+            if (!err.empty()) { message=err; return; }
+            refresh_stations();
+            int at=2;
+            for (size_t i=0;i<station_list.size();++i) if (station_list[i].file==file) at=int(i)+2;
+            if (open_station(file,at))
+                message="Made "+file+". Choose its songs, then restart the game to put it on the wheel.";
+        } else open_station(id,index);
+    } else if (page==station_confirm) {
+        if (id=="keep") { back(); return; }
+        message=act.station_remove ? act.station_remove(station_file) : "Stations unavailable.";
+        const bool removed=message.empty();
+        leave_station(std::max(2,station_index));
+        if (removed) message="Moved to stations\\removed. Restart the game to take it off the wheel.";
     } else if (page==4 && !advanced && group==advanced_title) {
         advanced=true;
         select_tab(id,index);
     } else if (page==4 || page==8) {
         if (page==4) {
             if (id=="@files") { refresh_local_files(); go(local_list); return; }
+            if (id=="@stations") { refresh_stations(); go(stations_list); return; }
+            if (id=="@remove_station") { go(station_confirm); return; }
         }
         if (!loaded) {
             message = "Reopen the menu to load settings first.";
@@ -880,15 +979,16 @@ View Menu::view(unsigned long long now) const {
     v.recording_key=capture && spec && spec->kind=="key";
     v.text_entry=keyboard_text_entry();
     v.advanced_scope=advanced;
-    if (page == 4) {
+    if (page == 4 && !station_mode) {
         v.volume_sections = volume_section(page,advanced,group);
         v.tabs = categories(advanced);
         v.active_tab = category_index;
     }
     static const char *titles[] = {"", "", "", "", "", "", "", "Advanced settings", ""};
-    v.title = page == 4 ? group : page == 5 ? (specific_genre ? "Choose a genre" : spec->label)
+    v.title = page == 4 ? (station_mode ? station_heading() : group) : page == 5 ? (specific_genre ? "Choose a genre" : spec->label)
               : page == 8 ? binding_title
-              : page == local_list ? "Local Files" : page == local_confirm ? "Delete local file?" : titles[page];
+              : page == local_list ? "Local Files" : page == local_confirm ? "Delete local file?"
+              : page == stations_list ? "Stations" : page == station_confirm ? "Remove station?" : titles[page];
     v.detail=page==4 && group==advanced_title ? "Choose a category for its advanced settings."
              : page==8 ? "Choose which device to rebind." : "";
     if (page==4 && group=="World radios") {
@@ -913,15 +1013,39 @@ View Menu::view(unsigned long long now) const {
         v.description="Moves this file out of the music library.";
         v.detail=local_path;
         v.note="To restore it, move it from removed-music back to the music folder.";
+    } else if (page==stations_list) {
+        if (v.selected==0) v.description="Opens the stations folder: station files and logo pictures.";
+        else if (v.selected==1) v.description="Makes a station with every song, then opens it to choose its songs.";
+        else {v.description="Select to change this station."; v.detail=r[v.selected].id;}
+        int on=0;
+        for (const auto &st : station_list) on+=st.enabled;
+        v.note="Changes take effect after you restart the game.";
+        if (on>12) v.note+=" Only the first 12 stations that are on fit on the wheel.";
+        if (station_list.empty()) v.note="No stations yet. New Station makes one.";
+    } else if (page==station_confirm) {
+        v.description="Moves this station's file out of the stations folder.";
+        v.detail=station_file;
+        v.note="To bring it back, move it from stations\\removed back to the stations folder and restart the game.";
     }
     if ((page == 4 || page == 8) && !r.empty()) {
         const auto &id = r[v.selected].id;
         const bool binding = id.starts_with('@');
         if (id=="@files") v.description="Browse songs, remove a song or open the music folder.";
+        if (id=="@stations") v.description="Make and change your stations: their songs, name and logo.";
+        if (id=="@remove_station") {
+            v.description="Takes this station off the wheel by moving its file out of the stations folder.";
+            v.detail=station_file;
+        }
         if (auto f = field(binding ? id.substr(1) : id)) {
             v.description=f->description;
             v.note=f->note;
             if (f->key=="jellyfin") v.note+="\n\nStatus: "+jellyfin_state();
+            if (f->key=="st_name") v.note="File: "+station_file+(v.note.empty() ? "" : "\n\n"+v.note);
+            if (f->key=="st_icon") {
+                const auto it=data.find("@icon");
+                v.note+=it!=data.end() && !it->second.empty() ? "\n\nShows "+it->second+"."
+                        : "\n\nNo picture found: it shows the default logo.";
+            }
             if (effective_number(*f,setting(*f))!=setting(*f))
                 v.note+=" Your saved value is outside the range. It stays saved until you change it.";
             v.defaults="Default: "+display(*f,f->def)+".";
@@ -1042,7 +1166,7 @@ Menu::Target Menu::hit(float x, float y, unsigned long long now) const {
         return {f && inline_number(*f) && x>=inline_min-.009f && x<=inline_max+.008f
                     ? Target::inline_slider : Target::row,first,first+i,id};
     }
-    if (page == 4) {
+    if (page == 4 && !station_mode) {
         auto cats = categories(advanced);
         for (size_t i = 0; i < cats.size(); ++i)
             if (tab_area((int)i,cats).contains(x, y)) return {Target::tab, 0, (int)i, cats[i]};

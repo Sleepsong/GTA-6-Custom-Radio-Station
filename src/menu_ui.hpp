@@ -9,6 +9,11 @@ struct SettingEdit {
     const Field* field;
     std::string before, after;
 };
+// A station file, for Settings > Music sources > Stations.
+struct StationEntry {
+    std::string file, name;   // its file in the stations folder; its name on the wheel
+    bool enabled = true;
+};
 struct Actions {
     std::function<std::string(const std::vector<SettingEdit>&)> save_batch;
     std::function<bool(std::map<std::string, std::string> &)> load;
@@ -22,7 +27,18 @@ struct Actions {
     std::function<std::string(const std::string &, int xbox)> pad_label;
     // How the Jellyfin connection made at startup is going; empty when Jellyfin didn't start.
     std::function<std::string()> jellyfin_status;
+    // The Stations menu. stations: every station file, in wheel order. station_load: one station's settings
+    // (the st_* keys, and "@icon": the picture it shows, or empty); the st_* saves go to that file from then on.
+    // station_new makes a station and says its file (empty = made). station_remove moves a station's file out of
+    // the stations folder. stations_folder opens that folder. Each returns what to tell the player.
+    std::function<std::vector<StationEntry>()> stations;
+    std::function<bool(const std::string &file, std::map<std::string, std::string> &)> station_load;
+    std::function<std::string(std::string &file)> station_new;
+    std::function<std::string(const std::string &file)> station_remove;
+    std::function<std::string()> stations_folder;
 };
+// A station's own setting (st_*), kept in its file in the stations folder.
+inline bool station_setting(const Field &f) { return f.group == "Station"; }
 enum class Footer { rows, reset, inline_reset, minus, plus };
 constexpr bool on_stepper(Footer f) { return f == Footer::minus || f == Footer::plus; }
 enum class Widget { none, toggle_off, toggle_on, slider, choice };
@@ -205,7 +221,21 @@ struct Menu {
     };
     Rows rows() const;
     void refresh_local_files();
-    static constexpr int local_list = 10, local_confirm = 11;
+    static constexpr int local_list = 10, local_confirm = 11, stations_list = 12, station_confirm = 13;
+    // Stations: the list (page stations_list), then one station's settings on page 4 (station_mode).
+    std::vector<Row> station_rows;
+    std::vector<StationEntry> station_list;
+    int station_index = 0;
+    bool station_mode = false;
+    std::string station_file, station_title;
+    // The station's name as it is now: its Name setting, else the name it was listed with.
+    std::string station_heading() const {
+        const auto it = data.find("st_name");
+        return it != data.end() && !it->second.empty() ? it->second : station_title;
+    }
+    void refresh_stations();
+    bool open_station(const std::string &file, int list_index);
+    void leave_station(int focus = -1);
     std::vector<Row> local_rows;
     std::string local_path;
     LocalMove local_move;

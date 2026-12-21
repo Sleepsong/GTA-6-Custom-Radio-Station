@@ -103,9 +103,9 @@ static int direct_settings_flow() {
     fail_delete=false;m.choose();m.move(1);m.choose();T(m.view().title=="Local Files" && deleted==1 && scanned==4);
     T(m.view().note=="No playable files found in the music folder.");
     T(glyph("B",Face::prompt_xbox,footer_y,1));
-    m.back(); T(m.view().title=="Music sources" && m.view().selected==0);
-    // No YouTube Links entry: Local Files is the only library row.
-    T(!focus_row(m,"YouTube Links") && m.view().rows.at(0)=="Local Files");
+    m.back(); T(m.view().title=="Music sources" && m.view().selected==1);
+    // No YouTube Links entry: Stations and Local Files are the library rows.
+    T(!focus_row(m,"YouTube Links") && m.view().rows.at(0)=="Stations" && m.view().rows.at(1)=="Local Files");
     T(select_category(m,"Controls") && focus_row(m,"Play / pause"));
     m.choose(); T(focus_row(m,"Controller")); m.choose();
     T(m.capturing() && glyph("RMB",Face::prompt_key,footer_y,1) && glyph("Esc",Face::prompt_key,footer_y,1) && !glyph("B",Face::prompt_xbox,footer_y,1));

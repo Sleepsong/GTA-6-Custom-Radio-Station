@@ -46,8 +46,9 @@ private:
     } files;
     std::vector<NativeRow> rows;
     std::array<std::vector<const Field*>,6> pages;
-    enum class Page { root, library, item, remove, value };
+    enum class Page { root, library, item, remove, value, stations, station, station_remove };
     Page page=Page::root;
+    Page value_parent=Page::root;   // where Back from a value editor goes: a station's page, or the tab
     std::string return_id,focus_id;
     unsigned roots=0;
     void navigate(Page,std::string focus={});
@@ -56,6 +57,10 @@ private:
     void context_rows();
     void load_library();
     void library_event(const std::string&);
+    void station_rows();
+    void station_event(const std::string&,int);
+    bool open_station(const std::string& file,int list_index);
+    bool station_page() const {return page==Page::stations || page==Page::station || page==Page::station_remove;}
     void draft_rows();
     void binding_rows(const Field&);
     void mark_input();

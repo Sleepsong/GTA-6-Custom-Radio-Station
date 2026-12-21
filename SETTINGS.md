@@ -2,7 +2,7 @@
 
 Open **Pause → Custom Radio Settings**, then highlight a setting to see what it does and its factory default. Defaults below use the INI representation, not your saved values. The same help stays visible while you edit.
 
-Switches save when flipped, list sliders save when you release them or stop adjusting, and choosing an option saves that choice. Text, recorded shortcuts and exact numeric edits use **Save**; backing out discards the draft. Type or paste text such as the **Jellyfin server**. Backspace deletes, Enter saves, Esc cancels. The logo filename is INI-only and loads at startup. Station names, logos and songs aren't settings: each station is a file in the `stations` folder, see [Stations](README.md#stations). Switching apps keeps your page and unsaved text; come back to the game to continue.
+Switches save when flipped, list sliders save when you release them or stop adjusting, and choosing an option saves that choice. Text, recorded shortcuts and exact numeric edits use **Save**; backing out discards the draft. Type or paste text such as the **Jellyfin server**. Backspace deletes, Enter saves, Esc cancels. The logo filename is INI-only and loads at startup. A station's name, logo and songs are kept in its own file in the `stations` folder: change them under **Sources → Stations**, see [Stations](README.md#stations). Switching apps keeps your page and unsaved text; come back to the game to continue.
 
 **Restore default** resets the selected option immediately. **Restore all** resets just the current tab in one save. If a changed setting conflicts with a file edit, nothing is reset.
 
@@ -178,7 +178,23 @@ If the game is set to open the radio wheel with a single **press** of D-pad Left
 
 ## Music sources
 
-**Stations** are files, not settings: every `.ini` file in the `stations` folder beside `radio.ini` is one station on the wheel, with its name, logo and the songs it plays (by title, artist, album, genre, music-folder folder, Jellyfin playlist and Jellyfin library). The game writes `Custom.ini` and four switched-off examples into an empty folder. Restart the game after changing them. See [Stations](README.md#stations) for every key.
+**Stations** under **Sources → Library** lists the station files: every `.ini` file in the `stations` folder beside `radio.ini` is one station on the wheel, with its name, logo and the songs it plays (by title, artist, album, genre, music-folder folder, Jellyfin playlist and Jellyfin library). The game writes `Custom.ini` and four switched-off examples into an empty folder. **New Station** makes one with every song; **Open Stations Folder** opens the folder; selecting a station shows its settings, saved to its own file, and **Remove Station...** moves its file to `stations\removed`. The menu changes only the line it saves and keeps your other lines. Restart the game after changing a station. See [Stations](README.md#stations) for every key.
+
+| Menu row | Key in the station's file | Default | What it does |
+| --- | --- | --- | --- |
+| On the wheel | `enabled` | `1` | Put this station on the radio wheel. 12 fit: the first ones in wheel order. |
+| Name | `name` | empty | Its name on the wheel. Empty: the file name. |
+| Logo | `icon` | empty | A picture for its logo. Empty: a picture named like the file. The row says which picture it shows. |
+| Shuffle | `shuffle` | empty | On, Off, or as **Playback → Shuffle** is set. |
+| Music folder | `local` | `1` | Take songs from the music folder. |
+| Folders | `folder` | empty | Only songs in these folders of the music folder. |
+| Jellyfin | `jellyfin` | `1` | Take songs from Jellyfin, once it's set up. |
+| Jellyfin playlists | `jellyfin_playlist` | empty | Only songs in these playlists. Empty: the whole library. |
+| Jellyfin libraries | `library_source` | empty | Only library songs from these libraries. Empty: all of them. |
+| Title, Artist, Album, Genre | `title`, `artist`, `album`, `genre` | empty | Only songs that match one of these. Empty: any. |
+| Leave out titles, artists, albums, genres | `exclude_title`, `exclude_artist`, `exclude_album`, `exclude_genre` | empty | Take off songs that match one of these. |
+| Matching | `match` | `contains` | **Part of it** (`contains`) or **Whole field** (`exact`). |
+| Place on the wheel | `order` | `0` | Lower numbers come first; the same number goes by file name. |
 
 **Local Files** under **Sources → Library** lists the supported audio in the music folder and its subfolders. Use **Open Music Folder** to manage it in Explorer, or **Refresh list** after external edits. If the selected file is replaced before you confirm, nothing is moved. Deleted songs keep their original folder inside a separate recovery entry: to restore `removed-music\{entry}\Album\intro.wav`, move the file back to `music\Album\intro.wav`. If that name is already in use, keep both files rather than overwriting one.
 

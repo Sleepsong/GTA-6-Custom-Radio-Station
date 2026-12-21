@@ -122,7 +122,8 @@ void NativePane::layout(){
         if(auto f=field(p.key); f && f->tier!=Tier::ini)pages[p.tab].push_back(f);
     }
     for(const auto& f:fields()){
-        if(f.tier==Tier::ini || placement(f))continue;
+        // A station's settings are on its own page (Sources > Stations), read from its file.
+        if(f.tier==Tier::ini || placement(f) || station_setting(f))continue;
         int t=advanced_tab;
         if(f.tier!=Tier::advanced){
             t=0;
@@ -146,6 +147,8 @@ void NativePane::open(const Actions& a){
 void NativePane::cancel(){
     files.cancel();
     page=Page::root;focus_id.clear();return_id.clear();
+    value_parent=Page::root;
+    menu.station_mode=false;
     ++edit_token;
     menu.spec=nullptr;
     menu.draft.clear();
@@ -196,6 +199,7 @@ void NativePane::refresh(){
         const auto begin=rows.size();
         bool modified=false;
         if(t==sources_tab){
+            add(t,"Library","stations.open","Stations","Make and change your stations: their songs, name and logo.\n\nChanges take effect after you restart the game.",NativeRow::action,0,1,true);
             add(t,"Library","files.open","Local Files","Browse your songs, open the music folder or remove a song from your library.",NativeRow::action,0,1,true);
         }
         for(const auto f:pages[t]){
@@ -347,7 +351,24 @@ void NativePane::navigate(Page next,std::string focus){
     page=next;focus_id=std::move(focus);++edit_token;
 }
 void NativePane::back(){
-    if(page==Page::remove){files.cancel();navigate(Page::item,"item.remove");}
+    if(page==Page::value && value_parent==Page::station){
+        // Leave the editor for the station's page; the station stays open.
+        const auto id=return_id;
+        ++edit_token;
+        menu.spec=nullptr;menu.draft.clear();menu.go(4);
+        picker=0;fine=false;review=false;value_parent=Page::root;
+        navigate(Page::station,id);
+    }
+    else if(page==Page::station_remove)navigate(Page::station,"station.remove");
+    else if(page==Page::station){
+        menu.station_mode=false;
+        menu.refresh_stations();
+        int at=-1;
+        for(size_t i=0;i<menu.station_list.size();++i)if(menu.station_list[i].file==menu.station_file)at=int(i);
+        navigate(Page::stations,at<0?"stations.new":"station."+std::to_string(at));
+    }
+    else if(page==Page::stations){cancel();navigate(Page::root,"stations.open");}
+    else if(page==Page::remove){files.cancel();navigate(Page::item,"item.remove");}
     else if(page==Page::item){
         navigate(Page::library,"entry."+std::to_string(files.index));
     }else{
@@ -397,6 +418,7 @@ void NativePane::load_library(){
 static constexpr int library_window=128;
 void NativePane::context_rows(){
     if(page==Page::value){draft_rows();return;}
+    if(station_page()){station_rows();return;}
     auto& lib=files;
     const std::string title="Local files";
     if(page==Page::library){
@@ -462,9 +484,113 @@ void NativePane::library_event(const std::string& id){
     }
 }
 
+// Sources > Stations: the list, then one station's settings, from its file in the stations folder.
+bool NativePane::open_station(const std::string& file,int list_index){
+    if(!menu.open_station(file,list_index))return false;
+    navigate(Page::station,"station.list");
+    return true;
+}
+void NativePane::station_rows(){
+    const std::string restart="Changes take effect after you restart the game.";
+    if(page==Page::stations){
+        const std::string title="Stations";
+        const auto& list=menu.station_list;
+        int on=0;
+        for(const auto& st:list)on+=st.enabled;
+        auto note=restart;
+        if(on>12)note+="\nOnly the first 12 stations that are on fit on the wheel.";
+        action(title,"stations.folder","Open stations folder","Opens the stations folder: station files and logo pictures.\n\n"+note);
+        action(title,"stations.new","New station","Makes a station with every song, then opens it to choose its songs.\n\n"+note);
+        if(list.empty())action(title,"stations.empty","No stations yet","New station makes one.",false);
+        for(size_t i=0;i<list.size();++i){
+            const auto& st=list[i];
+            action(title,"station."+std::to_string(i),(st.name.empty()?st.file:st.name)+(st.enabled?"":" (off)"),
+                std::to_string(i+1)+" / "+std::to_string(list.size())+"\n\n"+st.file+"\n\nSelect to change this station.\n\n"+note);
+        }
+        return;
+    }
+    const auto title=menu.station_heading();
+    if(page==Page::station_remove){
+        const auto warning=menu.station_file+"\n\nMove this station's file to stations\\removed? To bring it back, move it back to the stations folder and restart the game.";
+        action(title,"no","Cancel",warning);
+        action(title,"yes","Remove station",warning);
+        return;
+    }
+    action(title,"station.list","Return to list",menu.station_file+"\n\n"+restart);
+    for(const auto& f:fields()){
+        if(!station_setting(f))continue;
+        const bool enabled=menu.loaded && menu.show_field(f,f.tier);
+        const auto& v=menu.setting(f);
+        const auto display=menu.display(f,v);
+        std::string help=f.description;
+        auto paragraph=[&](const std::string& text){if(!text.empty())help+="\n\n"+text;};
+        if(f.key=="st_name")paragraph("File: "+menu.station_file);
+        if(enabled)paragraph(f.note);
+        if(f.key=="st_icon"){
+            const auto it=menu.data.find("@icon");
+            paragraph(it!=menu.data.end() && !it->second.empty()?"Shows "+it->second+".":"No picture found: it shows the default logo.");
+        }
+        if(!enabled)paragraph(f.key=="st_folder"?"Turn on Music folder first.":"Turn on Jellyfin first.");
+        paragraph("Restart the game for this change to take effect.");
+        paragraph("Default: "+menu.display(f,f.def));
+        if(f.kind=="bool")add(current_tab,title,f.key,f.label,help,NativeRow::toggle,v=="1",1,enabled);
+        else if(f.kind=="choice"){
+            const auto choices=split(f.choices);
+            int now=0;
+            for(int i=0;i<int(choices.size());++i)if(upper(v)==upper(choices[i]))now=i;
+            add(current_tab,title,f.key,f.label+": "+display,help,NativeRow::choice,now,int(choices.size())-1,enabled);
+        }else{
+            if(enabled)help+="\nSelect to change it.";
+            action(title,f.key,f.label+": "+display,help,enabled);
+        }
+    }
+    action(title,"station.remove","Remove station...","Takes this station off the wheel by moving its file out of the stations folder.\n\n"+menu.station_file);
+}
+void NativePane::station_event(const std::string& id,int value){
+    auto& a=menu.act;
+    if(page==Page::stations){
+        if(id=="stations.folder" && a.stations_folder)menu.message=a.stations_folder();
+        else if(id=="stations.new"){
+            std::string file;
+            const auto failure=a.station_new?a.station_new(file):std::string("Stations unavailable.");
+            if(!failure.empty()){menu.message=failure;return;}
+            menu.refresh_stations();
+            int at=0;
+            for(size_t i=0;i<menu.station_list.size();++i)if(menu.station_list[i].file==file)at=int(i);
+            if(open_station(file,at+2))
+                menu.message="Made "+file+". Choose its songs, then restart the game to put it on the wheel.";
+        }else if(id.starts_with("station.")){
+            const auto i=std::stoul(id.substr(8));   // IDs are generated above, never file names.
+            if(i<menu.station_list.size())open_station(menu.station_list[i].file,int(i)+2);
+        }
+        return;
+    }
+    if(page==Page::station_remove){
+        if(id=="no"){back();return;}
+        if(id!="yes")return;
+        auto message=a.station_remove?a.station_remove(menu.station_file):std::string("Stations unavailable.");
+        menu.station_mode=false;
+        menu.refresh_stations();
+        const int at=std::min(std::max(0,menu.station_index-2),int(menu.station_list.size())-1);
+        navigate(Page::stations,at<0?"stations.new":"station."+std::to_string(at));
+        menu.message=message.empty()?"Moved to stations\\removed. Restart the game to take it off the wheel.":message;
+        return;
+    }
+    if(id=="station.list"){back();return;}
+    if(id=="station.remove"){navigate(Page::station_remove,"no");return;}
+    const auto f=field(id);
+    if(!f || !station_setting(*f) || !menu.show_field(*f,f->tier))return;
+    if(f->kind=="bool")menu.write_inline(*f,value?"1":"0");
+    else if(f->kind=="choice")menu.write_inline(*f,split(f->choices)[value]);
+    else{select_edit(*f);return;}
+    focus_id=id;
+}
+
 void NativePane::select_edit(const Field& f){
     menu.flush_slider();
+    const bool station=page==Page::station;
     cancel();return_id=f.key;
+    if(station){menu.station_mode=true;value_parent=Page::station;}
     menu.start_edit(f,4);
     menu.capture=false; // no input is consumed until Change is selected
     navigate(Page::value,shortcut(f)?"record":"save");
@@ -553,7 +679,11 @@ void NativePane::draft_event(const std::string& id,int value){
         menu.draft.clear();review=true;navigate(Page::value,"cancel");return;
     }
     if(id=="cancel"){back();return;}
-    if(id=="default"){restore(f,f->key);return;}
+    if(id=="default"){
+        // A station's setting is restored in the editor, then saved to its file.
+        if(station_setting(*f)){menu.draft=f->def;menu.replace_input=true;return;}
+        restore(f,f->key);return;
+    }
     if(id=="picker"){picker=value;menu.capture=false;}
     if(id=="append"){
         menu.capture=false;
@@ -613,8 +743,13 @@ bool NativePane::apply(unsigned ix,int value,uint32_t token){
     feedback=id; menu.message.clear();
 
     if(page==Page::value)draft_event(id,value);
+    else if(station_page())station_event(id,value);
     else if(page!=Page::root)library_event(id);
-    else if(id=="files.open"){
+    else if(id=="stations.open"){
+        cancel();return_id=id;
+        menu.refresh_stations();
+        navigate(Page::stations,menu.station_list.empty()?"stations.new":"station.0");
+    }else if(id=="files.open"){
         cancel();return_id=id;
         load_library();navigate(Page::library,"files.folder");
     }else if(f && menu.loaded && menu.show_field(*f,f->tier)){

@@ -28,16 +28,18 @@ the Frontier setup instructions first.
 4. Start the game once. It makes a stations folder with Custom.ini (every song,
    on the wheel) and four examples that are off. Get in a car and pick Custom on
    the radio wheel.
-5. Make your own stations: copy Custom.ini under a new name, choose its songs,
-   add a picture with the same name for its logo, and restart the game.
+5. Make your own stations: open Pause > Custom Radio Settings > Sources >
+   Stations, choose New Station, pick its songs, name and logo, and restart the
+   game. See STATIONS.
 
 STATIONS
 --------
 
 Every .ini file in the stations folder (beside radio.ini) is one station, with
-its own place on the radio wheel. Edit them with Notepad, then restart the game:
-stations are read when the game starts. New songs in the music folder join the
-stations they belong to within a few seconds, without a restart.
+its own place on the radio wheel. Make and change them in the game's Stations
+menu (see STATIONS MENU below), or edit the files with Notepad. Then restart the
+game: stations are read when the game starts. New songs in the music folder
+join the stations they belong to within a few seconds, without a restart.
 
   ; stations\Rock Radio.ini
   name = Rock Radio
@@ -115,6 +117,34 @@ Good to know:
   switch between them.
 - Reading tags is quick after the first time: the mod keeps what it read in
   cache\tags.txt.
+
+STATIONS MENU
+-------------
+
+Pause > Custom Radio Settings > Sources > Stations lists every station file, in
+wheel order, the ones that are off too.
+
+- Open Stations Folder opens the folder in Explorer, for logo pictures and the
+  files themselves.
+- New Station makes New Station.ini with every song, after your other stations
+  on the wheel, and opens it.
+- Select a station to change it. Each row is one key of its file: On the wheel
+  (enabled), Name, Logo (icon), Shuffle, Music folder (local), Folders,
+  Jellyfin, Jellyfin playlists, Jellyfin libraries (library_source), Title,
+  Artist, Album, Genre, the four Leave out rows (exclude_...), Matching (match)
+  and Place on the wheel (order).
+- Logo says which picture the station shows, or that it has none and shows the
+  default logo.
+- Separate several values with ;, as in the file. An empty row doesn't filter:
+  Any, None, All or Whole library.
+- Remove Station... moves the station's file to stations\removed after you
+  confirm. To bring it back, move the file back to the stations folder.
+
+The menu changes only the line it saves and keeps your comments and other
+lines. If the file was changed outside the menu while it was open, nothing is
+saved: back out, select the station again and redo the change. Changes take
+effect after you restart the game. The file name doesn't change when you rename
+a station: rename the file in Explorer if you want to.
 
 STATION LOGOS
 -------------
@@ -381,7 +411,8 @@ Hear your station in other cars
   stations and radios already playing don't change. Choose Off to stop new picks.
 
 Rename a station
-  Change name = in its file in the stations folder and restart the game.
+  In Sources > Stations, select the station and change Name, then restart the
+  game. Or change name = in its file.
 
 Sliders and switches save automatically. Choose Save for text, exact numbers and
 bindings. Restore default resets one setting. Restore all resets only the current
