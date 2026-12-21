@@ -792,6 +792,7 @@ void RadioEngine::worker()
             const Station& s = stations_[st];
             {
                 if (!tracks || tracks->empty()) {   // its songs aren't known yet, or none match: wait, don't spin
+                    np_len_ = 0; np_pos_ = 0; seek_ms_ = 0;   // no song: don't show the last station's length
                     if (tracks) publish_title("No songs on this station", "No songs on this station", "");
                     else publish_title("Finding this station's songs...", "Finding this station's songs...", "");
                     for (int i = 0; i < 20 && !quit_ && station_gen_.load() == gen && station_.load() == st; ++i) Sleep(50);
