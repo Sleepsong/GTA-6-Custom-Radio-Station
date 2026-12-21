@@ -20,12 +20,15 @@ namespace fm {
 namespace {
 
 // The start of VISE's game UI table, vise_gameui_api_v1 (core/include/vise/game_ui.hpp; the same layout in VISE
-// 0.4 to 0.7), up to picture_bind. The table only grows at its end. The 33 entries from status to radio_tile_set
-// aren't used.
+// 0.4 to 0.9), up to picture_bind. The table only grows at its end. The 32 entries from notice_show to
+// radio_tile_set aren't used.
 struct GameUi {
     uint32_t size, version, available, reserved;
     void* ctx;
-    void* unused[33];
+    // One line of what each part of VISE's game UI can do here, e.g. "...; pictures=ready (verified 9 of 9,
+    // override=ready); ...".
+    vise_status_t (VISE_CALL* status)(void* ctx, const char** out_text);
+    void* unused[32];
     vise_status_t (VISE_CALL* picture_load)(void* ctx, const char* path, const char* name, uint64_t* out_key);
     vise_status_t (VISE_CALL* picture_release)(void* ctx, uint64_t key);
     vise_status_t (VISE_CALL* picture_bind)(void* ctx, uint64_t asset_key, uint64_t picture_key);
@@ -51,7 +54,13 @@ std::vector<Picture> g_pics;   // [0] the default logo, then one per station wit
 GameUi g_ui{};
 bool g_ui_ok = false;
 bool g_ui_off = false;       // this VISE has no pictures: the plugin's own logo hook takes over
+bool g_override_ok = false;  // VISE answers the wheel with our pictures (its picture override is on)
 double g_timer = 0, g_ui_wait = 0;
+// How long the logos have waited for VISE (its game UI, its picture override, or a picture it keeps putting
+// off), so a wait that doesn't end is said once in radio.log instead of leaving a blank or old logo unexplained.
+double g_waited = 0;
+bool g_said_waiting = false;
+constexpr double kWaitTooLong = 60;
 
 #define LOG(...) do { if (g_log) g_log(__VA_ARGS__); } while (0)
 
@@ -172,6 +181,67 @@ void all_off()
     for (Picture& p : g_pics) give_up(p);
 }
 
+// The word after `key=` in VISE's status line ("ready", "symbols_ok", "unavailable"...); "" when it isn't there
+// (VISE versions before the picture override don't say).
+std::string status_word(const std::string& status, const char* key)
+{
+    const std::string k = std::string(key) + "=";
+    for (size_t at = status.find(k); at != std::string::npos; at = status.find(k, at + 1)) {
+        if (at > 0 && status[at - 1] != ' ' && status[at - 1] != ';' && status[at - 1] != ',' && status[at - 1] != '(')
+            continue;
+        size_t end = at + k.size();
+        while (end < status.size() && status[end] != ')' && status[end] != ';' && status[end] != ',' && status[end] != ' ')
+            ++end;
+        return status.substr(at + k.size(), end - at - k.size());
+    }
+    return {};
+}
+
+std::string vise_status()
+{
+    const char* text = nullptr;
+    if (!g_ui.status || g_ui.status(g_ui.ctx, &text) != VISE_OK || !text) return {};
+    return text;
+}
+
+// A wait for VISE that goes on: said once, after a minute.
+void waited(const char* what)
+{
+    g_waited += 0.25;
+    if (g_waited < kWaitTooLong || g_said_waiting) return;
+    g_said_waiting = true;
+    LOG("logo: still waiting after a minute: %s. Stations show the default logo until then; vise.log (beside "
+        "vise_core.dll) says more on its lines starting \"game ui\"", what);
+}
+
+// The wheel shows a picture of ours only through VISE's picture override (VISE answers the texture the wheel asks
+// for with our picture). VISE takes pictures and aliases without it, so without this check a station would wait
+// for a picture that never shows: a blank tile. True when the logos can go on.
+bool override_ready()
+{
+    if (g_override_ok) return true;
+    const std::string status = vise_status();
+    const std::string pictures = status_word(status, "pictures"), override = status_word(status, "override");
+    if (override.empty() || override == "ready") {   // ready, or a VISE that doesn't say: try
+        LOG("logo: VISE's pictures: %s, its picture override for the wheel: %s",
+            pictures.empty() ? "(not said)" : pictures.c_str(), override.empty() ? "(not said)" : override.c_str());
+        g_override_ok = true;
+        g_waited = 0;
+        g_said_waiting = false;
+        return true;
+    }
+    if (pictures == "unavailable" || g_waited + 0.25 >= kWaitTooLong) {
+        LOG("logo: VISE can't put pictures on the wheel in this game (pictures: %s, override: %s), so every station "
+            "shows the default logo. vise.log (beside vise_core.dll) says why, on its line \"game ui: picture asset "
+            "override not installed\" or \"game ui picture override\"; a newer VISE may fix it",
+            pictures.empty() ? "(not said)" : pictures.c_str(), override.c_str());
+        all_off();
+        return false;
+    }
+    waited("VISE's picture override for the wheel isn't on yet");
+    return false;
+}
+
 bool get_ui()
 {
     HMODULE core = GetModuleHandleW(L"vise_core.dll");
@@ -182,7 +252,10 @@ bool get_ui()
         return false;
     }
     GameUi ui{};
-    if (!get(&ui, (uint32_t)sizeof ui)) return false;   // not published yet
+    if (!get(&ui, (uint32_t)sizeof ui)) {   // not published yet
+        waited("VISE's game UI hasn't started");
+        return false;
+    }
     if (ui.version != 1 || ui.size < offsetof(GameUi, picture_bind) + sizeof ui.picture_bind || !ui.ctx ||
         !ui.picture_load || !ui.picture_release || !ui.picture_bind) {
         LOG("logo: this VISE can't show pictures on the wheel (VISE 0.4 or later can)");
@@ -191,6 +264,8 @@ bool get_ui()
     }
     g_ui = ui;
     g_ui_ok = true;
+    g_waited = 0;
+    g_said_waiting = false;
     return true;
 }
 
@@ -243,7 +318,9 @@ bool load(Picture& p)
     const vise_status_t st = g_ui.picture_load(g_ui.ctx, utf8(p.file).c_str(), p.name.c_str(), &p.key);
     if (st == VISE_OK && p.key) return true;
     p.key = 0;
-    if (st != VISE_ERR_UNAVAILABLE) {   // UNAVAILABLE: not this moment, again next time
+    if (st == VISE_ERR_UNAVAILABLE) {   // not this moment, again next time
+        waited(("VISE keeps putting off " + p.name).c_str());
+    } else {
         LOG("logo: VISE didn't take %s (status %d%s)", p.name.c_str(), (int)st,
             st == VISE_ERR_OUT_OF_MEMORY ? ": its pictures are all in use" : "");
         give_up(p);
@@ -257,14 +334,14 @@ void show(Picture& p)
 {
     if (p.failed || !load(p) || p.bound == p.key) return;
     if (!p.alias) {
-        // A station's own logo: its wheel record already names the picture's own key (the picture is named so
-        // its key is station_logo_asset), which VISE put into the game's texture store, so nothing to bind.
-        if (p.key != p.asset) {
-            LOG("logo: station %d's picture came back under key %016llX, not %016llX; its wheel record follows it",
-                p.slot + 1, (unsigned long long)p.key, (unsigned long long)p.asset);
-            p.asset = p.key;
-            wheel_set_logo(p.slot, p.key);
-        }
+        // A station's own logo: its wheel record gets the picture's own key now that VISE has the picture (until
+        // then it shows the default logo, so the wheel never asks for a texture nobody has), and VISE's picture
+        // override answers the wheel with it. Nothing to bind.
+        if (p.key != p.asset)
+            LOG("logo: station %d's picture came back under key %016llX, not %016llX", p.slot + 1,
+                (unsigned long long)p.key, (unsigned long long)p.asset);
+        p.asset = p.key;
+        wheel_set_logo(p.slot, p.key);
         LOG("logo: station %d's logo is ready (%s, key %016llX)", p.slot + 1, p.name.c_str(), (unsigned long long)p.key);
         p.bound = p.key;
         return;
@@ -331,11 +408,13 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
         p.asset = station_logo_asset((int)i);
         p.slot = (int)i;
         g_pics.push_back(p);
-        wheel_set_logo((int)i, p.asset);   // blank until VISE has the picture; the default logo if it can't
+        // The station keeps the default logo until VISE has the picture (show).
     }
     // Made again from the user's pictures, which may have changed.
     for (const Picture& p : g_pics) DeleteFileW(p.file.c_str());
-    g_ui_ok = g_ui_off = false;
+    g_ui_ok = g_ui_off = g_override_ok = false;
+    g_waited = 0;
+    g_said_waiting = false;
     g_started = true;
     return true;
 }
@@ -354,6 +433,7 @@ void station_logos_tick(double dt)
         g_ui_wait = 2.0;
         if (!get_ui()) return;
     }
+    if (!override_ready()) return;
     for (Picture& p : g_pics) show(p);
 }
 

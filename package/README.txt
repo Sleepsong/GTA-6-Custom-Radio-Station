@@ -169,7 +169,14 @@ Restart after changing a picture.
 
 If a logo doesn't show, search radio.log for "logo:" and for the station's
 name. It says which picture each station uses (or why it has none), and
-"station 2's logo is ready" once VISE has it.
+"station 2's logo is ready" once VISE has it. A station keeps the default
+logo until then.
+
+Pictures reach the wheel through VISE's picture override. radio.log repeats
+what VISE says about it ("logo: VISE's pictures: ready, its picture override
+for the wheel: ready"). When it isn't on, every station shows the default logo
+and radio.log says so. VISE's own log, vise.log beside vise_core.dll, then says
+why on its "game ui: picture asset override" line; a newer VISE may fix it.
 
 LISTENING IN THE GAME
 ---------------------
@@ -645,7 +652,8 @@ A station has the wrong logo, or none
   station shows ("has no icon" means it found none), and its "logo:" lines say
   whether VISE took it. Stations that show the Thrillbilly logo (the game station
   they are copied from) instead of the CUSTOM one mean logos aren't reaching the
-  wheel at all: the "logo:" lines say why.
+  wheel at all: the "logo:" lines say why, and vise.log (beside vise_core.dll)
+  has VISE's side on its "game ui: picture asset override" line.
 
 No sound
   Check the station, the radio volume and the game's Media volume. For a
