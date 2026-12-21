@@ -302,6 +302,42 @@ JellyfinWants jellyfin_wants(const std::vector<StationConfig>& stations)
     return w;
 }
 
+std::vector<std::string> station_icon_candidates(const StationConfig& s, const std::string& stations_dir,
+                                                 const std::string& radio_dir)
+{
+    std::vector<std::string> out;
+    const auto picture = [](const std::string& path) {
+        const std::string low = lower_ascii(path);
+        for (const char* ext : kPictureExtensions) {
+            const std::string e(ext);
+            if (low.size() > e.size() && low.compare(low.size() - e.size(), e.size(), e) == 0) return true;
+        }
+        return false;
+    };
+    const auto add = [&](const std::string& path) {
+        if (picture(path)) { out.push_back(path); return; }
+        for (const char* ext : kPictureExtensions) out.push_back(path + ext);
+        out.push_back(path);   // a picture without an extension: Windows reads it by its content
+    };
+    if (!s.icon.empty()) {
+        std::string icon = s.icon;
+        for (char& c : icon) if (c == '/') c = '\\';
+        while (!icon.empty() && icon.back() == '\\') icon.pop_back();
+        if (icon.empty()) return out;
+        const bool absolute = (icon.size() > 1 && icon[1] == ':') || icon.rfind("\\\\", 0) == 0;
+        if (absolute) {
+            add(icon);
+        } else {
+            add(stations_dir + "\\" + icon);
+            add(radio_dir + "\\" + icon);
+        }
+        return out;
+    }
+    const std::string stem = s.file.size() > 4 ? s.file.substr(0, s.file.size() - 4) : s.file;
+    for (const char* ext : kPictureExtensions) out.push_back(stations_dir + "\\" + stem + ext);
+    return out;
+}
+
 // ---- the files an empty stations folder starts with ---------------------------------------------------------
 namespace {
 
@@ -324,8 +360,8 @@ const char kCustomStation[] =
     "; To make another one, copy this file under another name ending in .ini, change it, and restart the game.\r\n"
     ";\r\n"
     "; name     its name on the radio wheel (empty: the file name)\r\n"
-    "; icon     a picture in this folder for its logo on the wheel: PNG, JPG, BMP, GIF or TIFF, best square\r\n"
-    ";          (empty: a picture named like this file, e.g. Custom.png, if there is one; else the CUSTOM logo)\r\n"
+    "; icon     a picture for its logo on the wheel, in this folder (or a full path): PNG, JPG, BMP, GIF, TIFF or\r\n"
+    ";          WebP, best square (empty: a picture named like this file, e.g. Custom.png; else the CUSTOM logo)\r\n"
     "; enabled  1 = on the wheel, 0 = not\r\n"
     "; shuffle  1 = songs in random order, 0 = in order, empty = the shuffle setting in radio.ini\r\n"
     "; order    its place on the wheel among these stations: lower first (the same number: by file name)\r\n"

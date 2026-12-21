@@ -1,10 +1,11 @@
 // station_logos.hpp  --  each station's logo on the radio wheel, through VISE's pictures.
 //
 // A station with an icon (icon= in its file, or a picture named like the file) gets a wheel record whose texture
-// is a name of ours, gta6cr/station_<n>, hashed the way the game keys its UI textures. VISE's game UI answers that
-// asset id with a picture of ours (picture_load + picture_bind, VISE 0.4 and later; it does this for phone icons
-// and radio tiles). Stations without an icon show the default logo: Thrillbilly Mud Club Radio's logo slot
-// (radio_mudclub), which shows custom_logo= from radio.ini (or the bundled CUSTOM artwork) the same way.
+// is the key of a picture of ours named gta6cr/station_<n>: VISE keys a picture by its name the way the game keys
+// its UI textures, and puts it into the game's texture store (picture_load, VISE 0.4 and later), so the game finds
+// it as it finds a VISE phone app's icon. Stations without an icon show the default logo: Thrillbilly Mud Club
+// Radio's logo (radio_mudclub), a texture the game has, which VISE answers with custom_logo= from radio.ini (or the
+// bundled CUSTOM artwork) through picture_bind.
 //
 // VISE loads pictures only from its scripts folder: a square JPEG copy of each picture (cut from its middle, so one
 // that isn't 1:1 isn't squeezed) is put into scripts\gta6-custom-radio-logo while the game runs.

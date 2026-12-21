@@ -120,9 +120,12 @@ STATION LOGOS
 -------------
 
 - Put a picture with the same name as the station file next to it: Rock
-  Radio.png for Rock Radio.ini. PNG, JPG and BMP work this way.
-- Or name any picture in the stations folder with icon = rock-logo.jpg (PNG, JPG,
-  BMP, GIF or TIFF). A subfolder works too: icon = logos\rock.png.
+  Radio.png for Rock Radio.ini.
+- Or name a picture with icon = rock-logo.jpg. It's looked for in the stations
+  folder, then beside radio.ini. A subfolder (icon = logos\rock.png) or a full
+  path (icon = D:\Pictures\rock.png) works too, and without an extension
+  (icon = rock) any picture of that name does.
+- PNG, JPG, BMP, GIF, TIFF and WebP all work.
 - Use a square picture, ideally 256 x 256. A picture that isn't square is cut
   square from the middle.
 - A station without its own picture shows the default logo: logo.png beside
@@ -133,6 +136,10 @@ Logos need VISE 0.4 or later. VISE keeps 16 pictures for all the mods it runs,
 and each station logo takes one, so with other picture-heavy mods some logos may
 not show; the station then shows the default logo and radio.log says so.
 Restart after changing a picture.
+
+If a logo doesn't show, search radio.log for "logo:" and for the station's
+name. It says which picture each station uses (or why it has none), and
+"station 2's logo is ready" once VISE has it.
 
 LISTENING IN THE GAME
 ---------------------
@@ -601,9 +608,10 @@ A station is silent
   it didn't understand. Check its filters, and that its songs have the tags you
   filter on.
 
-A station has the wrong logo
+A station has the wrong logo, or none
   Is the picture in stations, named like the file (or as icon = says)? radio.log
-  says which picture each station shows.
+  says which picture each station shows, and its "logo:" lines say whether VISE
+  took it.
 
 No sound
   Check the station, the radio volume and the game's Media volume. For a

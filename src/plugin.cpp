@@ -3178,24 +3178,19 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         bool any_icon = false;
         for (const auto& st : g_stations) {
             std::wstring found;
-            auto is_file = [](const std::wstring& p) {
-                const DWORD a = GetFileAttributesW(p.c_str());
-                return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
-            };
-            if (!st.icon.empty()) {
-                const std::wstring want = stations_dir + L"\\" + widen(st.icon);
-                if (is_file(want)) found = want;
-                else logf("custom-radio: station '%s': its icon %s isn't in the stations folder", st.shown_name().c_str(),
-                          st.icon.c_str());
-            } else {
-                const std::wstring stem = stations_dir + L"\\" + widen(st.file.substr(0, st.file.size() - 4));
-                for (const wchar_t* ext : {L".png", L".jpg", L".jpeg", L".bmp"})
-                    if (is_file(stem + ext)) { found = stem + ext; break; }
+            for (const auto& c : fm::station_icon_candidates(st, narrow(stations_dir), narrow(dir))) {
+                const DWORD a = GetFileAttributesW(widen(c).c_str());
+                if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) { found = widen(c); break; }
             }
             if (!found.empty()) {
                 any_icon = true;
-                logf("custom-radio: station '%s' shows %s", st.shown_name().c_str(),
-                     narrow(found.substr(found.find_last_of(L"\\/") + 1)).c_str());
+                logf("custom-radio: station '%s' shows %s", st.shown_name().c_str(), narrow(found).c_str());
+            } else if (!st.icon.empty()) {
+                logf("custom-radio: station '%s': its icon %s isn't in the stations folder or the radio folder; it shows "
+                     "the default logo", st.shown_name().c_str(), st.icon.c_str());
+            } else {
+                logf("custom-radio: station '%s' has no icon (set icon= in %s, or put %s.png beside it)",
+                     st.shown_name().c_str(), st.file.c_str(), st.file.substr(0, st.file.size() - 4).c_str());
             }
             icons.push_back(found);
         }

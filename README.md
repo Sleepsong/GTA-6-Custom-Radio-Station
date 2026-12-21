@@ -38,7 +38,7 @@ Save that as `Rock Radio.ini`, put `Rock Radio.png` next to it, restart, and **R
 | Key | Default | What it does |
 | :--- | :--- | :--- |
 | `name` | the file name | The station's name on the radio wheel. |
-| `icon` | a picture named like the file | Its logo on the wheel: a picture in the stations folder. See [Station logos](#station-logos). |
+| `icon` | a picture named like the file | Its logo on the wheel: a picture in the stations folder, the radio folder, or a full path. See [Station logos](#station-logos). |
 | `enabled` | `1` | `0` keeps the file but leaves the station off the wheel. |
 | `order` | `0` | Its place on the wheel among your stations: lower first. The same number: by file name. |
 | `shuffle` | empty | `1` random order, `0` in order, empty: **Playback → Shuffle**. |
@@ -85,12 +85,15 @@ Save that as `Rock Radio.ini`, put `Rock Radio.png` next to it, restart, and **R
 
 Every station can have its own logo on the radio wheel:
 
-- Put a picture with the **same name as the station file** next to it: `Rock Radio.png` for `Rock Radio.ini`. PNG, JPG and BMP work this way.
-- Or name any picture in the stations folder with `icon = rock-logo.jpg` (PNG, JPG, BMP, GIF or TIFF). A subfolder works too: `icon = logos\rock.png`.
+- Put a picture with the **same name as the station file** next to it: `Rock Radio.png` for `Rock Radio.ini`.
+- Or name a picture with `icon = rock-logo.jpg`. It's looked for in the stations folder, then beside `radio.ini`. A subfolder (`icon = logos\rock.png`) or a full path (`icon = D:\Pictures\rock.png`) works too, and without an extension (`icon = rock`) any picture of that name does.
+- PNG, JPG, BMP, GIF, TIFF and WebP all work.
 - Use a **square** picture, ideally 256 × 256. A picture that isn't square is cut square from the middle.
 - A station without its own picture shows the default logo: `logo.png` beside `radio.ini` if you have one (`custom_logo=` in `radio.ini`), otherwise the built-in **CUSTOM** artwork.
 
 Logos need VISE 0.4 or later. VISE keeps 16 pictures for all the mods it runs, and each station logo takes one, so with other picture-heavy mods some logos may not show; the station then shows the default logo and `radio.log` says so. Restart after changing a picture.
+
+If a logo doesn't show, search `radio.log` for `logo:` and for the station's name. It says which picture each station uses (or why it has none), and `station 2's logo is ready` once VISE has it.
 
 ## Listening in the game
 
@@ -351,7 +354,7 @@ To remove the mod by hand, delete only `plugins\gta6-custom-radio.asi`.
 | Your stations aren't on the wheel | Get out of the car and back in. Check `wheel:` and `custom-radio:` lines in `radio.log` and look for an old `gta6-fm.asi`. Is the file in `stations`, ending in `.ini`, with `enabled = 1`? Did you restart the game? |
 | Only some stations are on the wheel | 12 at most: `radio.log` names the ones left out. Lower `order` puts a station first. |
 | A station is silent | Search `radio.log` for its name: it shows how many songs it found and any line it didn't understand. Check its filters, and that its songs have the tags you filter on (Windows Explorer → Properties → Details). |
-| A station has the wrong logo | Is the picture in `stations`, named like the file (or as `icon =` says)? `radio.log` says which picture each station shows. |
+| A station has the wrong logo, or none | Is the picture in `stations`, named like the file (or as `icon =` says)? `radio.log` says which picture each station shows, and its `logo:` lines say whether VISE took it. |
 | No sound | Check the station, the radio volume and the game's Media volume. For a speaker, also check its own volume. |
 | No local songs | Put a supported song in the active profile's `music` folder. Wait a few seconds and refresh **Sources → Local Files**. |
 | Two songs playing at once | With game audio, check both `.lsix` files match game version 1.0.2.1. With the mod's own player, check `silence_clone=1`. A brief note at the start is a [known limitation](#known-limitations). |

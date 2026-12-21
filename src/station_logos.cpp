@@ -43,7 +43,8 @@ struct Picture {
     uint64_t asset = 0;      // the texture it answers for on the wheel
     int slot = -1;           // the station it is the logo of (-1: the default logo)
     uint64_t key = 0;        // loaded into VISE (0 = not yet)
-    uint64_t bound = 0;      // the picture bound to `asset` now (0 = none)
+    uint64_t bound = 0;      // shown: the picture bound to `asset` (the default logo), or the station's own key
+    bool alias = false;      // true: answers a texture the game has (radio_mudclub) through picture_bind
     bool failed = false;     // can't be used; not tried again
 };
 std::vector<Picture> g_pics;   // [0] the default logo, then one per station with an icon
@@ -251,10 +252,23 @@ bool load(Picture& p)
     return false;
 }
 
-// Binds a loaded picture to its texture on the wheel.
+// Puts a loaded picture on the wheel.
 void show(Picture& p)
 {
     if (p.failed || !load(p) || p.bound == p.key) return;
+    if (!p.alias) {
+        // A station's own logo: its wheel record already names the picture's own key (the picture is named so
+        // its key is station_logo_asset), which VISE put into the game's texture store, so nothing to bind.
+        if (p.key != p.asset) {
+            LOG("logo: station %d's picture came back under key %016llX, not %016llX; its wheel record follows it",
+                p.slot + 1, (unsigned long long)p.key, (unsigned long long)p.asset);
+            p.asset = p.key;
+            wheel_set_logo(p.slot, p.key);
+        }
+        LOG("logo: station %d's logo is ready (%s, key %016llX)", p.slot + 1, p.name.c_str(), (unsigned long long)p.key);
+        p.bound = p.key;
+        return;
+    }
     const vise_status_t st = g_ui.picture_bind(g_ui.ctx, p.asset, p.key);
     if (st == VISE_ERR_UNAVAILABLE) return;
     if (st != VISE_OK) {
@@ -263,8 +277,7 @@ void show(Picture& p)
         if (p.slot < 0) g_ui_off = true;   // the default logo: the plugin's own hook takes over
         return;
     }
-    if (p.slot < 0) LOG("logo: the default logo comes from VISE's pictures");
-    else LOG("logo: station %d's logo comes from VISE's pictures", p.slot + 1);
+    LOG("logo: the default logo comes from VISE's pictures");
     p.bound = p.key;
 }
 
@@ -303,13 +316,18 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
     def.file = dir + L"logo.jpg";
     def.name = "gta6cr_logo";
     def.asset = kCustomLogoAsset;
+    def.alias = true;
     g_pics.push_back(def);
     for (size_t i = 0; i < icons.size() && i < (size_t)kMaxCustomSlots; ++i) {
         if (icons[i].empty()) continue;
         Picture p;
         p.source = icons[i];
         p.file = dir + L"station-" + std::to_wstring(i + 1) + L".jpg";
-        p.name = "gta6cr_station_" + std::to_string(i + 1);
+        // Named so that the picture's own key (VISE keys a picture by its name, as the game keys its textures) is
+        // the texture the station's wheel record names. The game then finds the picture itself, in its texture
+        // store, as it does a VISE phone app's icon; an alias for a texture the game doesn't have (what this did
+        // before) showed nothing.
+        p.name = "gta6cr/station_" + std::to_string(i + 1);
         p.asset = station_logo_asset((int)i);
         p.slot = (int)i;
         g_pics.push_back(p);
@@ -345,6 +363,10 @@ void station_logos_stop()
     g_started = false;
     if (!g_ui_ok) return;
     for (Picture& p : g_pics) {
+        if (p.bound && !p.alias) {
+            wheel_set_logo(p.slot, 0);   // back to the default logo before the picture goes
+            p.bound = 0;
+        }
         if (p.bound && g_ui.picture_bind(g_ui.ctx, p.asset, 0) == VISE_OK) p.bound = 0;
         for (int tries = 0; p.key && !p.bound && tries < 4; ++tries) {
             if (g_ui.picture_release(g_ui.ctx, p.key) != VISE_ERR_UNAVAILABLE) p.key = 0;

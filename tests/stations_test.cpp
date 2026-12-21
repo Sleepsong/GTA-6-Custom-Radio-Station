@@ -380,6 +380,32 @@ void library_tests(const char* dir)
     fs::remove_all(root, ec);
 }
 
+void icon_tests()
+{
+    const std::string st = "C:\\Radio\\stations", radio = "C:\\Radio";
+    // No icon=: a picture named like the file, in the stations folder.
+    auto c = fm::station_icon_candidates(fm::parse_station("Rock Radio.ini", ""), st, radio);
+    CHECK(!c.empty() && c[0] == st + "\\Rock Radio.png");
+    CHECK(c.size() == std::size(fm::kPictureExtensions));
+    // icon= with an extension: the stations folder, then the radio folder.
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = logos/Rock.PNG"), st, radio);
+    CHECK(c.size() == 2 && c[0] == st + "\\logos\\Rock.PNG" && c[1] == radio + "\\logos\\Rock.PNG");
+    // A full path as it is.
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = D:\\Pics\\rocket.jpg"), st, radio);
+    CHECK(c.size() == 1 && c[0] == "D:\\Pics\\rocket.jpg");
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = \\\\nas\\pics\\r.webp"), st, radio);
+    CHECK(c.size() == 1 && c[0] == "\\\\nas\\pics\\r.webp");
+    // No extension: each picture extension, then the name as it is, in both folders.
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = rocket"), st, radio);
+    CHECK(c.size() == 2 * (std::size(fm::kPictureExtensions) + 1));
+    CHECK(c[0] == st + "\\rocket.png" && c.back() == radio + "\\rocket");
+    // Quotes are taken off by the parser; an icon of only slashes is no icon.
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = \"My Logo.gif\""), st, radio);
+    CHECK(c.size() == 2 && c[0] == st + "\\My Logo.gif");
+    c = fm::station_icon_candidates(fm::parse_station("a.ini", "icon = //"), st, radio);
+    CHECK(c.empty());
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -393,6 +419,7 @@ int main(int argc, char** argv)
     match_tests();
     build_tests();
     genre_tests();
+    icon_tests();
     tag_file_tests(dir);
     library_tests(dir);
     std::printf("stations: %d passed, %d failed\n", g_pass, g_fail);

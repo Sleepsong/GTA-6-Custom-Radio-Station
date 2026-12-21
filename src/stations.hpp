@@ -28,7 +28,7 @@ inline constexpr int kMaxWheelStations = 12;
 struct StationConfig {
     std::string file;               // its file name in the stations folder, e.g. "Rock Radio.ini" (UTF-8)
     std::string name;               // on the wheel; "" = the file name without .ini
-    std::string icon;               // picture in the stations folder; "" = <file name>.png / .jpg when there is one
+    std::string icon;               // picture in the stations folder (or a full path); "" = <file name>.png etc.
     bool enabled = true;
     int shuffle = -1;               // 1 shuffled, 0 in order, -1 = radio.ini's shuffle setting
     int order = 0;                  // place on the wheel: lower first, then by file name
@@ -88,6 +88,14 @@ struct JellyfinWants {
     std::vector<std::string> playlists;
 };
 JellyfinWants jellyfin_wants(const std::vector<StationConfig>& stations);
+
+// The picture files a station's icon can be (UTF-8, '\\' between folders), best first: icon= as a full path, else
+// in the stations folder, then in the radio folder; an icon= without a picture extension tries each of them. With no
+// icon=, a picture named like the station's file (Rock.ini: Rock.png, Rock.jpg, ...) in the stations folder.
+std::vector<std::string> station_icon_candidates(const StationConfig& s, const std::string& stations_dir,
+                                                 const std::string& radio_dir);
+// The picture formats a logo can be (Windows decodes them; WebP needs its codec, part of Windows 10 1809 and later).
+inline constexpr const char* kPictureExtensions[] = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"};
 
 // Lower case for ASCII letters (other bytes as they are).
 std::string lower_ascii(std::string s);
