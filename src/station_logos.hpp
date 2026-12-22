@@ -18,6 +18,8 @@
 #include <string_view>
 #include <vector>
 
+struct vise_host_api_v1;
+
 namespace fm {
 
 using LogFn = void (*)(const char* fmt, ...);
@@ -76,7 +78,10 @@ std::wstring vise_scripts_folder();
 // Once, at the start: the default logo (empty: the CUSTOM artwork) and each station's icon (icons[i] for the
 // station in slot i; empty: it shows the default logo). False when this VISE has no game UI pictures at all.
 // Each station keeps the default logo until VISE has its picture (station_logos_tick).
-bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons);
+// `host`: VISE's host table, for copying VISE's own lines about its game UI and pictures into the plugin's log
+// (read_log, VISE 0.6 and later; nullptr: not copied).
+bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons,
+                         const vise_host_api_v1* host = nullptr);
 // VISE can't show the default logo: the plugin's own logo hook (custom_logo.hpp) takes over.
 bool station_logos_failed();
 // From the game's script thread, every tick: loads the pictures once VISE's game UI is there (checks 4 times

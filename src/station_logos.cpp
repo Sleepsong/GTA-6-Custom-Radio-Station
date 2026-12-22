@@ -57,10 +57,15 @@ bool g_ui_off = false;       // this VISE has no pictures: the plugin's own logo
 bool g_override_ok = false;  // VISE answers the wheel with our pictures (its picture override is on)
 double g_timer = 0, g_ui_wait = 0;
 // How long the logos have waited for VISE (its game UI, its picture override, or a picture it keeps putting
-// off), so a wait that doesn't end is said once in radio.log instead of leaving a blank or old logo unexplained.
-double g_waited = 0;
+// off), in seconds of game time, so a wait that doesn't end is said in radio.log instead of leaving a blank or
+// old logo unexplained.
+double g_clock = 0;          // seconds since the first tick
+double g_wait_from = -1;     // when the current wait started (-1: not waiting)
 bool g_said_waiting = false;
-constexpr double kWaitTooLong = 60;
+constexpr double kWaitSay = 30, kWaitGiveUp = 60;
+const vise_host_api_v1* g_host = nullptr;
+uint64_t g_vise_seq = 0;     // the last VISE log line looked at
+int g_vise_copied = 0;
 
 #define LOG(...) do { if (g_log) g_log(__VA_ARGS__); } while (0)
 
@@ -181,6 +186,38 @@ void all_off()
     for (Picture& p : g_pics) give_up(p);
 }
 
+void VISE_CALL take_vise_line(void* user, uint64_t, vise_log_level_t, vise_str_view_t m)
+{
+    if (!m.data || !m.len) return;
+    const std::string s(m.data, m.len);
+    for (const char* k : {"bootstrap started", "game ui surfaces", "picture", "gta6cr"})
+        if (s.find(k) != std::string::npos) {
+            auto& out = *static_cast<std::vector<std::string>*>(user);
+            if (out.size() < 40) out.push_back(s.size() > 300 ? s.substr(0, 300) + "..." : s);
+            return;
+        }
+}
+
+// VISE's own lines about its game UI and pictures (from vise.log, through read_log), copied into radio.log so
+// one log says why a logo doesn't show. Only lines newer than the last copy; at most 40 in all.
+void copy_vise_lines(const char* when)
+{
+    if (!g_host || g_vise_copied >= 40) return;
+    if (g_host->size < offsetof(vise_host_api_v1, read_log) + sizeof g_host->read_log || g_host->abi_minor < 7 ||
+        !g_host->read_log)
+        return;
+    std::vector<std::string> lines;
+    uint64_t last = g_vise_seq;
+    if (g_host->read_log(g_host->ctx, g_vise_seq, take_vise_line, &lines, &last) != VISE_OK) return;
+    g_vise_seq = last;
+    if (lines.empty()) return;
+    LOG("logo: what vise.log says about its game UI and pictures (%s):", when);
+    for (const std::string& l : lines) {
+        if (g_vise_copied++ >= 40) break;
+        LOG("logo:   vise.log: %s", l.c_str());
+    }
+}
+
 // The word after `key=` in VISE's status line ("ready", "symbols_ok", "unavailable"...); "" when it isn't there
 // (VISE versions before the picture override don't say).
 std::string status_word(const std::string& status, const char* key)
@@ -204,14 +241,24 @@ std::string vise_status()
     return text;
 }
 
-// A wait for VISE that goes on: said once, after a minute.
-void waited(const char* what)
+// A wait for VISE that goes on: said once, after half a minute, with VISE's own lines about it. True once it has
+// gone on for a minute.
+bool waited(const char* what)
 {
-    g_waited += 0.25;
-    if (g_waited < kWaitTooLong || g_said_waiting) return;
-    g_said_waiting = true;
-    LOG("logo: still waiting after a minute: %s. Stations show the default logo until then; vise.log (beside "
-        "vise_core.dll) says more on its lines starting \"game ui\"", what);
+    if (g_wait_from < 0) g_wait_from = g_clock;
+    const double for_s = g_clock - g_wait_from;
+    if (for_s >= kWaitSay && !g_said_waiting) {
+        g_said_waiting = true;
+        LOG("logo: still waiting after %.0f s: %s. Stations show the default logo until then", for_s, what);
+        copy_vise_lines("while waiting");
+    }
+    return for_s >= kWaitGiveUp;
+}
+
+void wait_over()
+{
+    g_wait_from = -1;
+    g_said_waiting = false;
 }
 
 // The wheel shows a picture of ours only through VISE's picture override (VISE answers the texture the wheel asks
@@ -226,19 +273,18 @@ bool override_ready()
         LOG("logo: VISE's pictures: %s, its picture override for the wheel: %s",
             pictures.empty() ? "(not said)" : pictures.c_str(), override.empty() ? "(not said)" : override.c_str());
         g_override_ok = true;
-        g_waited = 0;
-        g_said_waiting = false;
+        wait_over();
         return true;
     }
-    if (pictures == "unavailable" || g_waited + 0.25 >= kWaitTooLong) {
+    if (pictures == "unavailable" || waited("VISE's picture override for the wheel isn't on yet")) {
         LOG("logo: VISE can't put pictures on the wheel in this game (pictures: %s, override: %s), so every station "
             "shows the default logo. vise.log (beside vise_core.dll) says why, on its line \"game ui: picture asset "
             "override not installed\" or \"game ui picture override\"; a newer VISE may fix it",
             pictures.empty() ? "(not said)" : pictures.c_str(), override.c_str());
+        copy_vise_lines("its picture override isn't on");
         all_off();
         return false;
     }
-    waited("VISE's picture override for the wheel isn't on yet");
     return false;
 }
 
@@ -253,7 +299,12 @@ bool get_ui()
     }
     GameUi ui{};
     if (!get(&ui, (uint32_t)sizeof ui)) {   // not published yet
-        waited("VISE's game UI hasn't started");
+        if (waited("VISE hasn't handed over its game UI (vise_core_get_gameui_api answers 0)")) {
+            LOG("logo: VISE's game UI didn't come in a minute, so station pictures can't go on the wheel: every station "
+                "shows the default logo");
+            copy_vise_lines("its game UI didn't come");
+            all_off();
+        }
         return false;
     }
     if (ui.version != 1 || ui.size < offsetof(GameUi, picture_bind) + sizeof ui.picture_bind || !ui.ctx ||
@@ -264,8 +315,7 @@ bool get_ui()
     }
     g_ui = ui;
     g_ui_ok = true;
-    g_waited = 0;
-    g_said_waiting = false;
+    wait_over();
     return true;
 }
 
@@ -316,13 +366,23 @@ bool load(Picture& p)
         }
     }
     const vise_status_t st = g_ui.picture_load(g_ui.ctx, utf8(p.file).c_str(), p.name.c_str(), &p.key);
-    if (st == VISE_OK && p.key) return true;
+    if (st == VISE_OK && p.key) {
+        wait_over();
+        return true;
+    }
     p.key = 0;
     if (st == VISE_ERR_UNAVAILABLE) {   // not this moment, again next time
-        waited(("VISE keeps putting off " + p.name).c_str());
+        if (waited(("VISE keeps putting off " + p.name).c_str())) {
+            LOG("logo: VISE put off %s for a minute; that station shows the default logo", p.name.c_str());
+            copy_vise_lines("a picture it kept putting off");
+            give_up(p);
+            DeleteFileW(p.file.c_str());
+            wait_over();
+        }
     } else {
         LOG("logo: VISE didn't take %s (status %d%s)", p.name.c_str(), (int)st,
             st == VISE_ERR_OUT_OF_MEMORY ? ": its pictures are all in use" : "");
+        copy_vise_lines("a picture it didn't take");
         give_up(p);
         DeleteFileW(p.file.c_str());
     }
@@ -377,15 +437,22 @@ std::wstring vise_scripts_folder()
     return scripts_folder(file.substr(0, file.find_last_of(L"\\/")));
 }
 
-bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons)
+bool station_logos_start(LogFn log, const std::wstring& default_logo, const std::vector<std::wstring>& icons,
+                         const vise_host_api_v1* host)
 {
     g_log = log;
+    g_host = host;
     HMODULE core = GetModuleHandleW(L"vise_core.dll");
     wchar_t path[MAX_PATH * 2] = {};
-    if (!core || !GetProcAddress(core, "vise_core_get_gameui_api") || !GetModuleFileNameW(core, path, (DWORD)std::size(path)))
+    if (!core || !GetProcAddress(core, "vise_core_get_gameui_api") || !GetModuleFileNameW(core, path, (DWORD)std::size(path))) {
+        LOG("logo: VISE's core (vise_core.dll) isn't loaded%s, so pictures go through the plugin's own logo hook",
+            core ? " with game UI pictures" : "");
         return false;
+    }
     std::wstring root(path);
     root = root.substr(0, root.find_last_of(L"\\/"));
+    LOG("logo: VISE is at %s (its log: vise.log there)", utf8(root).c_str());
+    copy_vise_lines("at start");
     const std::wstring dir = scripts_folder(root) + L"\\gta6-custom-radio-logo\\";
     g_pics.clear();
     Picture def;
@@ -413,8 +480,8 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
     // Made again from the user's pictures, which may have changed.
     for (const Picture& p : g_pics) DeleteFileW(p.file.c_str());
     g_ui_ok = g_ui_off = g_override_ok = false;
-    g_waited = 0;
-    g_said_waiting = false;
+    g_clock = 0;
+    wait_over();
     g_started = true;
     return true;
 }
@@ -424,6 +491,7 @@ bool station_logos_failed() { return g_started && g_ui_off; }
 void station_logos_tick(double dt)
 {
     if (!g_started || g_ui_off) return;
+    if (dt > 0 && dt < 10) g_clock += dt;
     g_timer -= dt;
     if (g_timer > 0) return;
     g_timer = 0.25;
