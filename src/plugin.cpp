@@ -3197,7 +3197,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         if (default_logo || any_icon) {
             fm::wheel_set_icon_slot(-1);
             g_logo_file = logo;
-            if (!fm::station_logos_start(&logf, logo, icons)) start_logo_hook();
+            if (!fm::station_logos_start(&logf, logo, icons, g_host.get())) start_logo_hook();
         }
     }
 
