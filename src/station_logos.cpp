@@ -190,7 +190,8 @@ void VISE_CALL take_vise_line(void* user, uint64_t, vise_log_level_t, vise_str_v
 {
     if (!m.data || !m.len) return;
     const std::string s(m.data, m.len);
-    for (const char* k : {"bootstrap started", "game ui surfaces", "picture", "gta6cr"})
+    if (s.rfind("[gta6-custom-radio", 0) == 0) return;   // this plugin's own lines, which radio.log has already
+    for (const char* k : {"bootstrap", "game ui", "picture", "gta6cr", "vise_core"})
         if (s.find(k) != std::string::npos) {
             auto& out = *static_cast<std::vector<std::string>*>(user);
             if (out.size() < 40) out.push_back(s.size() > 300 ? s.substr(0, 300) + "..." : s);
@@ -288,18 +289,69 @@ bool override_ready()
     return false;
 }
 
+std::string module_path(HMODULE m)
+{
+    wchar_t p[MAX_PATH * 2] = {};
+    return GetModuleFileNameW(m, p, (DWORD)std::size(p)) ? utf8(p) : std::string("(a module without a path)");
+}
+
+// Every loaded VISE core (a module with VISE's game UI export): first the one running this plugin, the module that
+// holds the host table's functions, then the one named vise_core.dll, then any other. A runner can load a VISE of
+// its own as well; GetModuleHandleW(L"vise_core.dll") then answers with whichever came first, which need not be
+// the one running the game, and that one never hands over its game UI.
+std::vector<HMODULE> vise_cores(const vise_host_api_v1* host)
+{
+    std::vector<HMODULE> out;
+    const auto add = [&out](HMODULE m) {
+        if (m && GetProcAddress(m, "vise_core_get_gameui_api") && std::find(out.begin(), out.end(), m) == out.end())
+            out.push_back(m);
+    };
+    HMODULE by_host = nullptr;
+    if (host && host->log)
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(reinterpret_cast<const void*>(host->log)), &by_host);
+    add(by_host);
+    add(GetModuleHandleW(L"vise_core.dll"));
+    using EnumModules = BOOL (WINAPI*)(HANDLE, HMODULE*, DWORD, LPDWORD);
+    const auto enum_modules = reinterpret_cast<EnumModules>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32EnumProcessModules")));
+    if (enum_modules) {
+        std::vector<HMODULE> mods(1024);
+        DWORD need = 0;
+        if (enum_modules(GetCurrentProcess(), mods.data(), (DWORD)(mods.size() * sizeof(HMODULE)), &need))
+            for (size_t i = 0; i < mods.size() && i < need / sizeof(HMODULE); ++i) add(mods[i]);
+    }
+    return out;
+}
+
+GetGameUi getter_of(HMODULE m)
+{
+    return reinterpret_cast<GetGameUi>(reinterpret_cast<void*>(GetProcAddress(m, "vise_core_get_gameui_api")));
+}
+
 bool get_ui()
 {
-    HMODULE core = GetModuleHandleW(L"vise_core.dll");
-    const auto get = core ? reinterpret_cast<GetGameUi>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
-    if (!get) {
+    // Asked of every VISE core each time: the one that hands it over is the one running the game.
+    const std::vector<HMODULE> cores = vise_cores(g_host);
+    if (cores.empty()) {
         LOG("logo: this VISE has no game UI pictures");
         all_off();
         return false;
     }
     GameUi ui{};
-    if (!get(&ui, (uint32_t)sizeof ui)) {   // not published yet
-        if (waited("VISE hasn't handed over its game UI (vise_core_get_gameui_api answers 0)")) {
+    HMODULE from = nullptr;
+    for (HMODULE m : cores) {
+        const GetGameUi get = getter_of(m);
+        GameUi u{};
+        if (get && get(&u, (uint32_t)sizeof u)) {
+            ui = u;
+            from = m;
+            break;
+        }
+    }
+    if (!from) {   // not published yet
+        if (waited(cores.size() > 1 ? "no VISE core has handed over its game UI (vise_core_get_gameui_api answers 0)"
+                                    : "VISE hasn't handed over its game UI (vise_core_get_gameui_api answers 0)")) {
             LOG("logo: VISE's game UI didn't come in a minute, so station pictures can't go on the wheel: every station "
                 "shows the default logo");
             copy_vise_lines("its game UI didn't come");
@@ -313,6 +365,7 @@ bool get_ui()
         all_off();
         return false;
     }
+    if (cores.size() > 1) LOG("logo: VISE's game UI comes from %s", module_path(from).c_str());
     g_ui = ui;
     g_ui_ok = true;
     wait_over();
@@ -442,16 +495,20 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
 {
     g_log = log;
     g_host = host;
-    HMODULE core = GetModuleHandleW(L"vise_core.dll");
+    const std::vector<HMODULE> cores = vise_cores(host);
     wchar_t path[MAX_PATH * 2] = {};
-    if (!core || !GetProcAddress(core, "vise_core_get_gameui_api") || !GetModuleFileNameW(core, path, (DWORD)std::size(path))) {
-        LOG("logo: VISE's core (vise_core.dll) isn't loaded%s, so pictures go through the plugin's own logo hook",
-            core ? " with game UI pictures" : "");
+    if (cores.empty() || !GetModuleFileNameW(cores[0], path, (DWORD)std::size(path))) {
+        LOG("logo: VISE's core (vise_core.dll) %s, so pictures go through the plugin's own logo hook",
+            GetModuleHandleW(L"vise_core.dll") ? "has no game UI pictures" : "isn't loaded");
         return false;
     }
     std::wstring root(path);
     root = root.substr(0, root.find_last_of(L"\\/"));
     LOG("logo: VISE is at %s (its log: vise.log there)", utf8(root).c_str());
+    if (cores.size() > 1) {
+        LOG("logo: %zu VISE cores are loaded; the first runs this plugin:", cores.size());
+        for (HMODULE m : cores) LOG("logo:   %s", module_path(m).c_str());
+    }
     copy_vise_lines("at start");
     const std::wstring dir = scripts_folder(root) + L"\\gta6-custom-radio-logo\\";
     g_pics.clear();
@@ -483,10 +540,29 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
     g_clock = 0;
     wait_over();
     g_started = true;
+    // VISE hands its game UI over before it loads plugins, so it is normally here already.
+    if (!get_ui() && !g_ui_off)
+        LOG("logo: VISE hasn't handed over its game UI at start; the plugin's own logo hook puts the default logo in "
+            "meanwhile, and station pictures follow if VISE hands it over");
     return true;
 }
 
 bool station_logos_failed() { return g_started && g_ui_off; }
+
+bool station_logos_ui_ready() { return g_started && g_ui_ok; }
+
+void* vise_gameui_getter(const vise_host_api_v1* host)
+{
+    void* first = nullptr;
+    for (HMODULE m : vise_cores(host)) {
+        const GetGameUi get = getter_of(m);
+        if (!get) continue;
+        if (!first) first = reinterpret_cast<void*>(get);
+        alignas(8) uint8_t probe[16] = {};
+        if (get(probe, (uint32_t)sizeof probe)) return reinterpret_cast<void*>(get);
+    }
+    return first;
+}
 
 void station_logos_tick(double dt)
 {
