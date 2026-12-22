@@ -84,6 +84,14 @@ bool station_logos_start(LogFn log, const std::wstring& default_logo, const std:
                          const vise_host_api_v1* host = nullptr);
 // VISE can't show the default logo: the plugin's own logo hook (custom_logo.hpp) takes over.
 bool station_logos_failed();
+
+// True once VISE has handed over its game UI (normally already when station_logos_start returns). While false the
+// default logo needs the plugin's own logo hook.
+bool station_logos_ui_ready();
+
+// VISE's vise_core_get_gameui_api from the VISE core that hands its game UI over (several can be loaded: one a
+// runner brought, one running the game); before any does, the first core's. nullptr: no VISE core is loaded.
+void* vise_gameui_getter(const vise_host_api_v1* host);
 // From the game's script thread, every tick: loads the pictures once VISE's game UI is there (checks 4 times
 // a second). A station whose picture can't be shown goes back to the default logo.
 void station_logos_tick(double dt);

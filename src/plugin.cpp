@@ -1893,8 +1893,7 @@ bool phone_call_connected()
         const ULONGLONG now = GetTickCount64();
         if (now < retry) return false;
         retry = now + 5000;
-        HMODULE core = GetModuleHandleW(L"vise_core.dll");
-        const auto get = core ? reinterpret_cast<GetGameUi>(GetProcAddress(core, "vise_core_get_gameui_api")) : nullptr;
+        const auto get = reinterpret_cast<GetGameUi>(fm::vise_gameui_getter(g_host.get()));
         alignas(8) uint8_t table[1024] = {};
         if (!get || !get(table, sizeof table)) return false;
         uint32_t size = 0, version = 0;
@@ -3250,7 +3249,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         if (default_logo || any_icon) {
             fm::wheel_set_icon_slot(-1);
             g_logo_file = logo;
-            if (!fm::station_logos_start(&logf, logo, icons, g_host.get())) start_logo_hook();
+            if (!fm::station_logos_start(&logf, logo, icons, g_host.get()) || !fm::station_logos_ui_ready())
+                start_logo_hook();   // early, before the game loads the logo texture: later it would come too late
         }
     }
 
